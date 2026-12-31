@@ -1,6 +1,7 @@
 package com.ihernux.a55opti.collector
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -13,10 +14,14 @@ import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
 import com.ihernux.a55opti.engine.DailyUsageEntry
+import com.ihernux.a55opti.engine.HardwareHealthParser
+import com.ihernux.a55opti.engine.HardwareHealthSnapshot
 import com.ihernux.a55opti.engine.RawPackageInfo
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 
@@ -214,6 +219,42 @@ class NormalPackageCollector(private val context: Context) {
     }
 
     fun readBatteryTemperatureC(): Double? = readBatterySnapshot().tempC
+
+    fun collectLocalHardwareHealth(): HardwareHealthSnapshot {
+        val uptimeHours = SystemClock.elapsedRealtime() / 3_600_000.0
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        val hasAm = runCatching { am?.getMemoryInfo(mi) != null }.getOrDefault(false)
+        val sb = StringBuilder(512)
+        runCatching {
+            File("/proc/meminfo").useLines { lines ->
+                lines.forEach { line ->
+                    if (line.startsWith("MemTotal:") ||
+                        line.startsWith("MemAvailable:") ||
+                        line.startsWith("SwapTotal:") ||
+                        line.startsWith("SwapFree:")
+                    ) {
+                        sb.append(line).append('\n')
+                    }
+                }
+            }
+        }
+        runCatching {
+            File("/proc/pressure/memory").useLines { lines ->
+                lines.forEach { line ->
+                    if (line.startsWith("some ") || line.startsWith("full ")) {
+                        sb.append(line).append('\n')
+                    }
+                }
+            }
+        }
+        return HardwareHealthParser.parse(
+            rawDump = sb.toString(),
+            uptimeHours = uptimeHours,
+            fallbackMemTotalKb = if (hasAm) mi.totalMem / 1024L else null,
+            fallbackMemAvailKb = if (hasAm) mi.availMem / 1024L else null
+        )
+    }
 
     private fun readBatterySnapshot(): BatterySnapshot {
         val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))

@@ -1,11 +1,15 @@
 package com.ihernux.a55opti.ui
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -63,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ihernux.a55opti.collector.AutoBlockerHelper
 import com.ihernux.a55opti.collector.AutoBlockerState
+import com.ihernux.a55opti.collector.PostRebootAutoBlocker
 import com.ihernux.a55opti.collector.ShizukuStatus
 import com.ihernux.a55opti.data.A55OptiRepository
 import com.ihernux.a55opti.data.StoredMeasurement
@@ -76,6 +81,9 @@ import com.ihernux.a55opti.engine.OptimizationMode
 import com.ihernux.a55opti.engine.OptimizationProgress
 import com.ihernux.a55opti.engine.OptimizationSummary
 import com.ihernux.a55opti.engine.PackageOptOutcome
+import com.ihernux.a55opti.engine.RebootAdvice
+import com.ihernux.a55opti.engine.RebootAdvisor
+import com.ihernux.a55opti.engine.RebootVerdict
 import com.ihernux.a55opti.engine.SharedUidGroupSummary
 import com.ihernux.a55opti.ui.components.OptiCard
 import com.ihernux.a55opti.ui.components.OptiFloatingBottomBar
@@ -114,6 +122,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         repository = A55OptiRepository(this)
+        handleAutoBlockerIntent(intent)
         try {
             Shizuku.addRequestPermissionResultListener(permissionListener)
         } catch (_: Throwable) {
@@ -146,6 +155,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAutoBlockerIntent(intent)
+    }
+
+    private fun handleAutoBlockerIntent(targetIntent: Intent?) {
+        if (targetIntent?.getBooleanExtra(PostRebootAutoBlocker.EXTRA_OPEN_AUTO_BLOCKER, false) == true) {
+            targetIntent.removeExtra(PostRebootAutoBlocker.EXTRA_OPEN_AUTO_BLOCKER)
+            PostRebootAutoBlocker.clearPending(this)
+            AutoBlockerHelper.openAutoBlockerSettings(this)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         refreshTick++
@@ -167,14 +190,14 @@ private enum class AppTab(val title: String, val icon: ImageVector) {
     MEASURE("Ölçüm", OptiIcons.Pulse)
 }
 
-private enum class AppFilter(val label: String) {
-    ALL("Tümü"),
-    CANDIDATE("Aday"),
-    SPLIT_VERIFY("Split verify"),
-    ALREADY_OPTIMIZED("Derli"),
-    LOW_USAGE("Düşük"),
-    PROTECTED("Korunan"),
-    SHARED_UID("Ortak UID")
+private enum class AppFilter(val label: String, val descriptionTr: String) {
+    ALL("Tümü", "Cihazdaki tüm kurulu sistem ve üçüncü taraf paketler."),
+    CANDIDATE("Aday", "Sık kullanılan, korumasız ve hâlâ derlenmemiş (verify) paketler; asıl optimizasyon hedefi."),
+    SPLIT_VERIFY("Split verify", "Ana APK derli (speed-profile), ancak ek bir alt modül (split) verify kalmış."),
+    ALREADY_OPTIMIZED("Derli", "Zaten speed-profile/speed durumunda; tekrar derlemek fayda sağlamaz."),
+    LOW_USAGE("Düşük", "Verify durumda ama son 14 günde neredeyse hiç açılmamış paketler."),
+    PROTECTED("Korunan", "Sistem, One UI, oyun, klavye, widget, operatör veya sağlık/CGM paketleri; dokunulmaz."),
+    SHARED_UID("Ortak UID", "Aynı Linux kimliğini paylaşan sistem grupları; tekil müdahale risklidir.")
 }
 
 @Composable
@@ -203,12 +226,50 @@ private fun A55OptiApp(
     var returnToAutoBlockerAfter by remember { mutableStateOf(true) }
     var showMaintenanceDialog by remember { mutableStateOf(false) }
     var includeBgDexopt by remember { mutableStateOf(true) }
+    var showRebootDialog by remember { mutableStateOf(false) }
+    var pendingAutoBlockerAfterReboot by remember {
+        mutableStateOf(PostRebootAutoBlocker.isPending(context))
+    }
 
     val usageGranted = remember(refreshKey) { repository.hasUsageAccess() }
     val shizukuStatus = remember(refreshKey) { repository.shizukuStatus() }
     val canToggleWirelessAdb = remember(refreshKey) { AutoBlockerHelper.canToggleWirelessAdb(context) }
     val autoBlockerState = remember(refreshKey, report) {
         AutoBlockerHelper.readState(context, report?.meta?.autoBlockerRawState)
+    }
+    val rebootAdvice = remember(report, lastSummary) {
+        RebootAdvisor.evaluate(
+            hw = report?.meta?.hardwareHealth,
+            systemUiGfx = report?.meta?.systemUiGfx,
+            bgDexoptRan = lastSummary?.bgDexoptRan == true
+        )
+    }
+
+    fun executeRebootNow() {
+        scope.launch {
+            if (returnToAutoBlockerAfter) {
+                PostRebootAutoBlocker.setPending(context, true)
+                pendingAutoBlockerAfterReboot = true
+            }
+            statusNote = "Yeniden başlatma başlatılıyor..."
+            val ok = repository.rebootDevice()
+            if (!ok) {
+                PostRebootAutoBlocker.clearPending(context)
+                pendingAutoBlockerAfterReboot = false
+                statusNote = "Yeniden başlatma başarısız oldu; Shizuku iznini kontrol et."
+            }
+        }
+    }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Izin verilmese bile uygulama icinde ust uyari bandi calisir.
+        executeRebootNow()
+    }
+
+    LaunchedEffect(refreshKey) {
+        pendingAutoBlockerAfterReboot = PostRebootAutoBlocker.isPending(context)
     }
 
     LaunchedEffect(Unit) {
@@ -247,8 +308,17 @@ private fun A55OptiApp(
                         "Tamamlandı · ${summary.verifiedCompiled} doğrulandı · ${summary.noTransitionCount} değişmedi"
                     }
                     if (returnToAutoBlockerAfter) {
-                        delay(1100)
-                        onOpenAutoBlocker()
+                        val postAdvice = RebootAdvisor.evaluate(
+                            hw = refreshed.meta.hardwareHealth,
+                            systemUiGfx = refreshed.meta.systemUiGfx,
+                            bgDexoptRan = summary.bgDexoptRan
+                        )
+                        if (postAdvice.verdict == RebootVerdict.RECOMMENDED || summary.bgDexoptRan) {
+                            showRebootDialog = true
+                        } else {
+                            delay(1000)
+                            onOpenAutoBlocker()
+                        }
                     }
                 } else {
                     statusNote = when {
@@ -264,6 +334,57 @@ private fun A55OptiApp(
                 isBusy = false
             }
         }
+    }
+
+    if (showRebootDialog) {
+        AlertDialog(
+            onDismissRequest = { showRebootDialog = false },
+            containerColor = palette.tier1Mid,
+            titleContentColor = palette.ink,
+            textContentColor = palette.inkSecondary,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Yeniden Başlatma Önerisi", style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(rebootAdvice.summaryTr, style = MaterialTheme.typography.bodySmall, color = palette.ink)
+                    Text(
+                        "Yeniden başlattıktan sonra Android 17 arka plandan otomatik açılmaya izin vermez; kilit açılınca gelen tek dokunuşluk bildirim (veya uygulama içi üst kart) seni doğrudan Otomatik Engelleyiciye götürür.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(palette.ctaBg)
+                        .clickable {
+                            showRebootDialog = false
+                            if (returnToAutoBlockerAfter &&
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !PostRebootAutoBlocker.hasNotificationPermission(context)
+                            ) {
+                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                executeRebootNow()
+                            }
+                        }
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                ) {
+                    Text("Yeniden Başlat", color = palette.ctaInk, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showRebootDialog = false
+                        onOpenAutoBlocker()
+                    }
+                ) {
+                    Text("Oto Engelleyiciye Git", color = palette.inkSecondary)
+                }
+            }
+        )
     }
 
     if (showMaintenanceDialog) {
@@ -339,6 +460,13 @@ private fun A55OptiApp(
             when (activeTab) {
                 AppTab.OPTIMIZE -> OptimizeScreen(
                     report = report,
+                    rebootAdvice = rebootAdvice,
+                    pendingAutoBlockerAfterReboot = pendingAutoBlockerAfterReboot,
+                    onResolvePendingAutoBlocker = {
+                        PostRebootAutoBlocker.clearPending(context)
+                        pendingAutoBlockerAfterReboot = false
+                        onOpenAutoBlocker()
+                    },
                     usageGranted = usageGranted,
                     shizukuStatus = shizukuStatus,
                     autoBlockerState = autoBlockerState,
@@ -355,11 +483,13 @@ private fun A55OptiApp(
                     onPrepareWirelessShizuku = onPrepareWirelessShizuku,
                     onSmartOptimize = { startFlow(OptimizationMode.SELECTIVE_FAST, false) },
                     onOpenMaintenance = { showMaintenanceDialog = true },
+                    onOpenRebootDialog = { showRebootDialog = true },
                     onOpenAllApps = { activeTab = AppTab.APPS }
                 )
                 AppTab.APPS -> AppsScreen(report = report)
                 AppTab.MEASURE -> MeasureScreen(
                     report = report,
+                    rebootAdvice = rebootAdvice,
                     dbSizeBytes = dbSizeBytes,
                     measurements = measurements,
                     onImportJson = { raw ->
@@ -391,6 +521,9 @@ private fun A55OptiApp(
 @Composable
 private fun OptimizeScreen(
     report: AnalysisReport?,
+    rebootAdvice: RebootAdvice,
+    pendingAutoBlockerAfterReboot: Boolean,
+    onResolvePendingAutoBlocker: () -> Unit,
     usageGranted: Boolean,
     shizukuStatus: ShizukuStatus,
     autoBlockerState: AutoBlockerState,
@@ -407,6 +540,7 @@ private fun OptimizeScreen(
     onPrepareWirelessShizuku: () -> Unit,
     onSmartOptimize: () -> Unit,
     onOpenMaintenance: () -> Unit,
+    onOpenRebootDialog: () -> Unit,
     onOpenAllApps: () -> Unit
 ) {
     val palette = LocalOptiPalette.current
@@ -497,6 +631,36 @@ private fun OptimizeScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = if (isAbOn) palette.amber else palette.ink
                     )
+                }
+            }
+        }
+
+        // Post-reboot pending Auto Blocker banner
+        if (pendingAutoBlockerAfterReboot) {
+            item {
+                OptiCard(tintColor = palette.amber) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onResolvePendingAutoBlocker() }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text(
+                                "Yeniden başlatma tamamlandı",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.amber
+                            )
+                            Text(
+                                "Otomatik Engelleyiciyi geri açmak için dokun.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.inkSecondary
+                            )
+                        }
+                        StatusPill("Aç", palette.amber, palette.amberSoft)
+                    }
                 }
             }
         }
@@ -673,6 +837,49 @@ private fun OptimizeScreen(
                         checked = returnToAutoBlocker,
                         onCheckedChange = onToggleReturnAutoBlocker
                     )
+                }
+            }
+        }
+
+        // Hardware-driven Reboot Advisor Card
+        if (report?.meta?.hardwareHealth != null) {
+            item {
+                val (pillColor, pillBg) = when (rebootAdvice.verdict) {
+                    RebootVerdict.RECOMMENDED -> palette.amber to palette.amberSoft
+                    RebootVerdict.OPTIONAL -> palette.blue to palette.blue.copy(alpha = 0.16f)
+                    RebootVerdict.NOT_NEEDED -> palette.green to palette.greenSoft
+                }
+                OptiCard {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Yeniden Başlatma Önerisi",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.ink
+                            )
+                            StatusPill(rebootAdvice.verdict.labelTr, pillColor, pillBg)
+                        }
+                        Text(
+                            rebootAdvice.summaryTr,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary
+                        )
+                        if (rebootAdvice.verdict != RebootVerdict.NOT_NEEDED && shizukuStatus == ShizukuStatus.Ready) {
+                            OptiSecondaryButton(
+                                text = "Yeniden Başlat",
+                                onClick = onOpenRebootDialog,
+                                highlightAmber = rebootAdvice.verdict == RebootVerdict.RECOMMENDED,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1087,6 +1294,16 @@ private fun AppsScreen(report: AnalysisReport?) {
             }
         }
 
+        Text(
+            text = filter.descriptionTr,
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.inkSecondary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp, vertical = 2.dp)
+                .padding(bottom = 8.dp)
+        )
+
         if (filter == AppFilter.SHARED_UID) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -1238,6 +1455,7 @@ private fun SharedUidGroupCard(group: SharedUidGroupSummary) {
 @Composable
 private fun MeasureScreen(
     report: AnalysisReport?,
+    rebootAdvice: RebootAdvice,
     dbSizeBytes: Long,
     measurements: List<StoredMeasurement>,
     onImportJson: (String) -> Unit,
@@ -1333,6 +1551,55 @@ private fun MeasureScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
+                }
+            }
+        }
+
+        // Hardware & Memory Pressure Card
+        val hw = report?.meta?.hardwareHealth
+        if (hw != null) {
+            item {
+                val (pillColor, pillBg) = when (rebootAdvice.verdict) {
+                    RebootVerdict.RECOMMENDED -> palette.amber to palette.amberSoft
+                    RebootVerdict.OPTIONAL -> palette.blue to palette.blue.copy(alpha = 0.16f)
+                    RebootVerdict.NOT_NEEDED -> palette.green to palette.greenSoft
+                }
+                OptiCard {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Donanım ve Bellek Durumu", style = MaterialTheme.typography.titleMedium, color = palette.ink)
+                            StatusPill(rebootAdvice.verdict.labelTr, pillColor, pillBg)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BentoMetric("Açık Kalma", hw.uptimeFormattedTr, Modifier.weight(1f))
+                            BentoMetric(
+                                "Boş RAM",
+                                hw.ramAvailablePercent?.let { "%${it.toInt()}" } ?: "--",
+                                Modifier.weight(1f)
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BentoMetric(
+                                "zRAM Dolu",
+                                hw.swapUsedPercent?.let { "%${it.toInt()}" } ?: "--",
+                                Modifier.weight(1f)
+                            )
+                            BentoMetric(
+                                "SystemUI Swap",
+                                hw.systemUiSwapPssMb?.let { "$it MB" } ?: "--",
+                                Modifier.weight(1f)
+                            )
+                        }
+                        Text(
+                            rebootAdvice.summaryTr,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary
+                        )
+                    }
                 }
             }
         }

@@ -177,6 +177,7 @@ data class ScanSnapshotMeta(
     val thermalStatus: Int?,
     val thermalNote: String,
     val systemUiGfx: SystemUiGfxStats? = null,
+    val hardwareHealth: HardwareHealthSnapshot? = null,
     val autoBlockerRawState: Int? = null
 )
 

@@ -26,6 +26,43 @@ class ReadOnlyShellService : IReadOnlyShellService.Stub() {
         timeoutSeconds = 4L
     )
 
+    override fun dumpHardwareHealth(): String {
+        val sb = StringBuilder(1024)
+        try {
+            java.io.File("/proc/meminfo").useLines { lines ->
+                lines.forEach { line ->
+                    if (line.startsWith("MemTotal:") ||
+                        line.startsWith("MemAvailable:") ||
+                        line.startsWith("SwapTotal:") ||
+                        line.startsWith("SwapFree:")
+                    ) {
+                        sb.append(line).append('\n')
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            // Okunamazsa alt katman ActivityManager fallback kullanir.
+        }
+        try {
+            java.io.File("/proc/pressure/memory").useLines { lines ->
+                lines.forEach { line ->
+                    if (line.startsWith("some ") || line.startsWith("full ")) {
+                        sb.append(line).append('\n')
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            // PSI kernel destegi kapali olabilir.
+        }
+        findFirstMatchingLine(listOf("dumpsys", "meminfo", "system"), "TOTAL PSS:", 3L)?.let {
+            sb.append("SYS_MEM:").append(it).append('\n')
+        }
+        findFirstMatchingLine(listOf("dumpsys", "meminfo", "com.android.systemui"), "TOTAL PSS:", 3L)?.let {
+            sb.append("SYSUI_MEM:").append(it).append('\n')
+        }
+        return sb.toString()
+    }
+
     override fun readAutoBlockerState(): Int {
         val out = runFixedCommand(
             listOf("settings", "get", "secure", "rampart_main_switch_enabled"),
@@ -49,6 +86,11 @@ class ReadOnlyShellService : IReadOnlyShellService.Stub() {
 
     override fun runBackgroundDexoptJob(): String =
         runFixedCommand(listOf("cmd", "package", "bg-dexopt-job"), timeoutSeconds = 180L)
+
+    override fun rebootDevice(): Int {
+        val out = runFixedCommand(listOf("svc", "power", "reboot"), timeoutSeconds = 5L)
+        return if (out.startsWith("ERR:")) -1 else 0
+    }
 
     override fun destroy() {
         exitProcess(0)
@@ -132,6 +174,34 @@ class ReadOnlyShellService : IReadOnlyShellService.Stub() {
             sb.toString()
         } catch (e: Exception) {
             "ERR:${e.javaClass.simpleName}"
+        } finally {
+            process.destroy()
+        }
+    }
+
+    private fun findFirstMatchingLine(command: List<String>, needle: String, timeoutSeconds: Long): String? {
+        val process = try {
+            ProcessBuilder(command).redirectErrorStream(true).start()
+        } catch (_: Throwable) {
+            return null
+        }
+        return try {
+            var matched: String? = null
+            process.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (line.contains(needle)) {
+                        matched = line
+                        break
+                    }
+                }
+            }
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+            }
+            matched
+        } catch (_: Throwable) {
+            null
         } finally {
             process.destroy()
         }

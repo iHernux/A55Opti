@@ -18,6 +18,8 @@ import com.ihernux.a55opti.engine.DailyUsageEntry
 import com.ihernux.a55opti.engine.DexoptParser
 import com.ihernux.a55opti.engine.EmaUsageLearner
 import com.ihernux.a55opti.engine.EngineThresholds
+import com.ihernux.a55opti.engine.HardwareHealthParser
+import com.ihernux.a55opti.engine.HardwareHealthSnapshot
 import com.ihernux.a55opti.engine.MeasurementEvaluation
 import com.ihernux.a55opti.engine.MeasurementEvaluator
 import com.ihernux.a55opti.engine.MeasurementJsonParser
@@ -66,6 +68,7 @@ class A55OptiRepository(private val context: Context) {
 
     fun hasUsageAccess(): Boolean = collector.hasUsageAccess()
     fun shizukuStatus(): ShizukuStatus = shizukuBridge.getStatus()
+    suspend fun rebootDevice(): Boolean = shizukuBridge.rebootDevice()
     fun databaseSizeBytes(): Long = File(context.getDatabasePath(A55OptiDatabase.DB_NAME).path).let {
         if (it.exists()) it.length() else 0L
     }
@@ -85,6 +88,17 @@ class A55OptiRepository(private val context: Context) {
         val artRecords = if (shizukuDump != null) DexoptParser.parse(shizukuDump.dexoptRaw) else emptyMap()
         val thermalStatus = shizukuDump?.let { ShizukuReadOnlyBridge.parseThermalStatus(it.thermalRaw) }
         val systemUiGfx = shizukuDump?.let { SystemUiGfxParser.parse(it.systemUiGfxRaw) }
+        val localHw = collector.collectLocalHardwareHealth()
+        val hardwareHealth = if (shizukuDump != null && shizukuDump.hardwareHealthRaw.isNotBlank()) {
+            HardwareHealthParser.parse(
+                rawDump = shizukuDump.hardwareHealthRaw,
+                uptimeHours = localHw.uptimeHours,
+                fallbackMemTotalKb = localHw.memTotalKb,
+                fallbackMemAvailKb = localHw.memAvailableKb
+            )
+        } else {
+            localHw
+        }
         val thermalNote = when {
             shizukuDump == null -> "Shizuku kapalı; ART ve termal sorgu atlandı."
             thermalStatus == null -> "Termal durum okunamadı."
@@ -123,6 +137,7 @@ class A55OptiRepository(private val context: Context) {
             thermalStatus = thermalStatus,
             thermalNote = thermalNote,
             systemUiGfx = systemUiGfx,
+            hardwareHealth = hardwareHealth,
             autoBlockerRawState = shizukuDump?.autoBlockerState
         )
 
@@ -147,7 +162,7 @@ class A55OptiRepository(private val context: Context) {
                    battery_level_pct, battery_temp_c, thermal_status, thermal_note,
                    total_packages, shared_uid_group_count, shared_uid_package_count,
                    verify_total, verify_system, verify_third_party, candidate_count,
-                   sysui_gfx_summary
+                   sysui_gfx_summary, hw_health_summary
             FROM snapshots ORDER BY id DESC LIMIT 1
             """.trimIndent(),
             null
@@ -164,7 +179,8 @@ class A55OptiRepository(private val context: Context) {
                 batteryTempC = if (c.isNull(6)) null else c.getDouble(6),
                 thermalStatus = if (c.isNull(7)) null else c.getInt(7),
                 thermalNote = c.getString(8),
-                systemUiGfx = if (c.isNull(16)) null else SystemUiGfxStats.decode(c.getString(16))
+                systemUiGfx = if (c.isNull(16)) null else SystemUiGfxStats.decode(c.getString(16)),
+                hardwareHealth = if (c.isNull(17)) null else HardwareHealthSnapshot.decode(c.getString(17))
             )
             val decisions = loadDecisions(db, snapshotId)
             val systemCount = decisions.count { ProtectionReason.SYSTEM_PACKAGE in it.protectionReasons }
@@ -524,6 +540,8 @@ class A55OptiRepository(private val context: Context) {
                 put("candidate_count", report.candidateCount)
                 val gfx = report.meta.systemUiGfx?.encode()
                 if (gfx != null) put("sysui_gfx_summary", gfx) else putNull("sysui_gfx_summary")
+                val hw = report.meta.hardwareHealth?.encode()
+                if (hw != null) put("hw_health_summary", hw) else putNull("hw_health_summary")
             }
             val snapId = db.insertOrThrow("snapshots", null, snapCv)
 

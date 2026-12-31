@@ -9,8 +9,10 @@ interface IReadOnlyShellService {
     String dumpSinglePackageDexopt(String packageName);
     String dumpThermalStatus();
     String dumpSystemUiGfxInfo();
+    String dumpHardwareHealth();
     int readAutoBlockerState();
     String compilePackageSpeedProfile(String packageName);
     String runBackgroundDexoptJob();
+    int rebootDevice();
     void destroy();
 }

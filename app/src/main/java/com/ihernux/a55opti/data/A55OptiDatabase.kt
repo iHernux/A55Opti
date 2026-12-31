@@ -32,7 +32,8 @@ class A55OptiDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
                 verify_system INTEGER NOT NULL,
                 verify_third_party INTEGER NOT NULL,
                 candidate_count INTEGER NOT NULL,
-                sysui_gfx_summary TEXT
+                sysui_gfx_summary TEXT,
+                hw_health_summary TEXT
             )
             """.trimIndent()
         )
@@ -145,11 +146,14 @@ class A55OptiDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE snapshots ADD COLUMN sysui_gfx_summary TEXT")
         }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE snapshots ADD COLUMN hw_health_summary TEXT")
+        }
     }
 
     companion object {
         const val DB_NAME = "a55opti_local.db"
-        const val DB_VERSION = 2
+        const val DB_VERSION = 3
         const val MAX_SNAPSHOTS = 30
     }
 }

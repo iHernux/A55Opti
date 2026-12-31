@@ -19,6 +19,7 @@ data class ShizukuReadOnlyDump(
     val dexoptRaw: String,
     val thermalRaw: String,
     val systemUiGfxRaw: String = "",
+    val hardwareHealthRaw: String = "",
     val autoBlockerState: Int? = null
 )
 
@@ -30,7 +31,7 @@ class ShizukuReadOnlyBridge(private val context: Context) {
             .daemon(false)
             .processNameSuffix("opti_shell")
             .debuggable(false)
-            .version(3)
+            .version(4)
     }
 
     fun getStatus(): ShizukuStatus {
@@ -94,6 +95,11 @@ class ShizukuReadOnlyBridge(private val context: Context) {
         val dexopt = svc.dumpPackageDexopt().orEmpty()
         val thermal = svc.dumpThermalStatus().orEmpty()
         val gfx = svc.dumpSystemUiGfxInfo().orEmpty()
+        val hw = try {
+            svc.dumpHardwareHealth().orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
         val abState = try {
             svc.readAutoBlockerState()
         } catch (_: Throwable) {
@@ -104,9 +110,18 @@ class ShizukuReadOnlyBridge(private val context: Context) {
             dexoptRaw = dexopt,
             thermalRaw = thermal,
             systemUiGfxRaw = gfx,
+            hardwareHealthRaw = hw,
             autoBlockerState = if (abState == 0 || abState == 1) abState else null
         )
     }
+
+    suspend fun rebootDevice(): Boolean = withService { svc ->
+        try {
+            svc.rebootDevice() == 0
+        } catch (_: Throwable) {
+            false
+        }
+    } == true
 
     companion object {
         fun parseThermalStatus(rawDump: String): Int? {
