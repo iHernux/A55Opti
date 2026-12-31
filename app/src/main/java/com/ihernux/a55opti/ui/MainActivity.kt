@@ -45,7 +45,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import com.ihernux.a55opti.engine.WorkProgress
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -517,39 +519,19 @@ private fun A55OptiApp(
                 }
             },
             confirmButton = {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(palette.ctaBg)
-                        .clickable {
-                            showRebootDialog = false
-                            if (returnToAutoBlockerAfter &&
-                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                !PostRebootAutoBlocker.hasNotificationPermission(context)
-                            ) {
-                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                executeRebootNow()
-                            }
-                        }
-                        .padding(horizontal = 18.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        AppLocale.t(isTr, "Yeniden Başlat", "Reboot Now"),
-                        color = palette.ctaInk,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
+                DialogActions(
+                    dismiss = AppLocale.t(isTr, "Oto Engelleyici", "Auto Blocker"),
+                    confirm = AppLocale.t(isTr, "Yeniden Başlat", "Reboot Now"),
+                    onDismiss = { showRebootDialog = false; onOpenAutoBlocker() },
+                    onConfirm = {
                         showRebootDialog = false
-                        onOpenAutoBlocker()
+                        if (returnToAutoBlockerAfter &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !PostRebootAutoBlocker.hasNotificationPermission(context)
+                        ) notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else executeRebootNow()
                     }
-                ) {
-                    Text(AppLocale.t(isTr, "Oto Engelleyiciye Git", "Open Auto Blocker"), color = palette.inkSecondary)
-                }
+                )
             }
         )
     }
@@ -603,27 +585,18 @@ private fun A55OptiApp(
                 }
             },
             confirmButton = {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(palette.ctaBg)
-                        .clickable(enabled = maintenanceTargets > 0 || includeBgDexopt) {
-                            showMaintenanceDialog = false
-                            runOptimizeOnly(OptimizationMode.UPDATE_MAINTENANCE, includeBgDexopt)
-                        }
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        if (maintenanceTargets > 0 || includeBgDexopt) AppLocale.t(isTr, "Başlat", "Start") else AppLocale.t(isTr, "Aday yok", "No targets"),
-                        color = palette.ctaInk,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showMaintenanceDialog = false }) {
-                    Text(AppLocale.t(isTr, "Vazgeç", "Cancel"), color = palette.inkSecondary)
-                }
+                val allowed = maintenanceTargets > 0 || includeBgDexopt
+                DialogActions(
+                    dismiss = AppLocale.t(isTr, "Vazgeç", "Cancel"),
+                    confirm = if (allowed) AppLocale.t(isTr, "Başlat", "Start")
+                        else AppLocale.t(isTr, "Aday yok", "No targets"),
+                    enabled = allowed,
+                    onDismiss = { showMaintenanceDialog = false },
+                    onConfirm = {
+                        showMaintenanceDialog = false
+                        runOptimizeOnly(OptimizationMode.UPDATE_MAINTENANCE, includeBgDexopt)
+                    }
+                )
             }
         )
     }
@@ -743,16 +716,23 @@ private fun OptimizeScreen(
     val palette = LocalOptiPalette.current
     val isNormalOnly = report?.meta?.accessMode == AccessMode.NORMAL_ONLY
 
+    val work = when {
+        scanPhase != null -> scanPhase.work
+        progress?.currentPackage != null && progress.totalCount > 0 ->
+            WorkProgress(progress.completed.size, progress.totalCount)
+        else -> null
+    }
     val ringFraction = when {
-        progress != null && progress.totalCount > 0 ->
-            (progress.currentIndex.toFloat() / progress.totalCount.toFloat()).coerceIn(0.06f, 1f)
-        scanPhase != null -> scanPhase.fraction
-        isBusy -> 0.35f
-        isNormalOnly -> 0.42f
-        report != null && report.isHealthyNoOp -> 1f
-        report != null && report.candidateCount > 0 -> 0.78f
-        report != null -> 0.50f
-        else -> 0.08f
+        isBusy -> work?.fraction
+        report == null -> 0f
+        else -> 1f
+    }
+    val caption = when {
+        scanPhase != null -> scanPhase.label(isTr)
+        progress?.currentPackage != null -> progress.currentLabel ?: progress.currentPackage
+        progress != null -> AppLocale.t(isTr, "Android bakımı sürüyor…", "Android maintenance in progress…")
+        isBusy -> AppLocale.t(isTr, "Hazırlanıyor…", "Preparing…")
+        else -> statusNote
     }
     val ringColor = when {
         progress != null || scanPhase != null || isBusy -> palette.blue
@@ -885,85 +865,42 @@ private fun OptimizeScreen(
                         accentColor = ringColor,
                         size = 196.dp
                     ) {
-                        if (progress?.currentPackage != null) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(horizontal = 24.dp)
-                            ) {
-                                OriginalAppIcon(
-                                    packageName = progress.currentPackage,
-                                    label = progress.currentLabel ?: progress.currentPackage,
-                                    size = 56.dp,
-                                    cornerRadius = 15.dp
-                                )
-                                Text(
-                                    text = progress.currentLabel ?: progress.currentPackage,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = palette.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${progress.currentIndex} / ${progress.totalCount}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.inkSecondary
-                                )
+                        val headline = when {
+                            work != null -> if (isTr) "%${work.percent}" else "${work.percent}%"
+                            isBusy -> AppLocale.t(isTr, "Bekle", "Working")
+                            report == null -> AppLocale.t(isTr, "Hazır", "Ready")
+                            isNormalOnly -> AppLocale.t(isTr, "Kısıtlı", "Limited")
+                            !report.meta.usageAccessGranted -> AppLocale.t(isTr, "Eksik", "Limited")
+                            else -> AppLocale.t(isTr, "${report.candidateCount} aday", "${report.candidateCount} eligible")
+                        }
+                        val subline = when {
+                            work != null && scanPhase != null -> AppLocale.t(isTr, "Paket taraması", "Package scan")
+                            work != null -> "${work.completed} / ${work.total}"
+                            scanPhase != null -> AppLocale.t(isTr, "Taranıyor", "Scanning")
+                            isBusy -> AppLocale.t(isTr, "İşleniyor", "Processing")
+                            report == null -> AppLocale.t(isTr, "Tarama bekliyor", "Ready to scan")
+                            else -> AppLocale.t(isTr, "${report.totalPackages} paket", "${report.totalPackages} packages")
+                        }
+                        Column(
+                            modifier = Modifier.width(122.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            if (scanPhase == null && progress?.currentPackage != null) {
+                                OriginalAppIcon(packageName = progress.currentPackage,
+                                    label = progress.currentLabel ?: progress.currentPackage, size = 32.dp, cornerRadius = 9.dp)
                             }
-                        } else {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                val bigText = when {
-                                    isBusy -> AppLocale.t(isTr, "Taranıyor", "Scanning")
-                                    report == null -> AppLocale.t(isTr, "Hazır", "Ready")
-                                    isNormalOnly -> AppLocale.t(isTr, "Kısıtlı", "Limited")
-                                    !report.meta.usageAccessGranted -> AppLocale.t(isTr, "Eksik", "Limited")
-                                    report.isHealthyNoOp -> AppLocale.t(isTr, "0 Aday", "0 Eligible")
-                                    else -> AppLocale.t(isTr, "${report.candidateCount} Aday", "${report.candidateCount} Left")
-                                }
-                                val subText = when {
-                                    scanPhase != null -> scanPhase.label(isTr)
-                                    isBusy -> AppLocale.t(isTr, "ART durumu okunuyor", "Reading ART status")
-                                    report == null -> AppLocale.t(isTr, "Açılışta otomatik taranır", "Auto-scans on launch")
-                                    isNormalOnly -> AppLocale.t(
-                                        isTr,
-                                        "${report.totalPackages} paket\nShizuku gerekli",
-                                        "${report.totalPackages} packages\nShizuku needed"
-                                    )
-                                    report.isHealthyNoOp -> AppLocale.t(
-                                        isTr,
-                                        "${report.speedProfileTotal} speed-profile\n${report.verifyTotal} verify",
-                                        "${report.speedProfileTotal} speed-profile\n${report.verifyTotal} verify"
-                                    )
-                                    else -> AppLocale.t(isTr, "${report.verifyThirdParty} 3.t verify", "${report.verifyThirdParty} 3rd-party verify")
-                                }
-                                Text(
-                                    text = bigText,
-                                    style = MaterialTheme.typography.displayMedium,
-                                    color = palette.ink
-                                )
-                                Text(
-                                    text = subText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.inkSecondary,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 24.dp)
-                                )
-                            }
+                            FitLabel(headline, 35, 31, palette.ink)
+                            FitLabel(subline, 20, 14, palette.inkSecondary)
                         }
                     }
-
-                    if (statusNote != null) {
+                    if (caption != null) {
                         Text(
-                            text = statusNote,
+                            text = caption,
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.inkSecondary,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 10.dp)
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)
                         )
                     } else {
                         Spacer(Modifier.height(18.dp))
@@ -2148,5 +2085,46 @@ private fun BentoMetric(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun FitLabel(value: String, height: Int, maxSp: Int, color: Color) {
+    Box(Modifier.fillMaxWidth().height(height.dp), contentAlignment = Alignment.Center) {
+        BasicText(
+            text = value,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium.copy(
+                color = color, fontWeight = FontWeight.SemiBold,
+                lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
+                textAlign = TextAlign.Center
+            ),
+            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = maxSp.sp, stepSize = 1.sp)
+        )
+    }
+}
+
+@Composable
+private fun DialogActions(
+    dismiss: String,
+    confirm: String,
+    enabled: Boolean = true,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val palette = LocalOptiPalette.current
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(
+            Modifier.weight(1f).height(48.dp).clip(CircleShape)
+                .background(palette.surfaceSubtle).clickable(onClick = onDismiss).padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center
+        ) { FitLabel(dismiss, 26, 14, palette.ink) }
+        Box(
+            Modifier.weight(1f).height(48.dp).clip(CircleShape)
+                .background(if (enabled) palette.ctaBg else palette.surfaceSubtle)
+                .clickable(enabled = enabled, onClick = onConfirm).padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center
+        ) { FitLabel(confirm, 26, 14, if (enabled) palette.ctaInk else palette.inkSecondary) }
     }
 }

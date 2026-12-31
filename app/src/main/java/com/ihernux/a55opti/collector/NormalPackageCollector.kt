@@ -60,7 +60,7 @@ class NormalPackageCollector(private val context: Context) {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    fun collect(nowMs: Long = System.currentTimeMillis()): NormalCollectionResult {
+    fun collect(nowMs: Long = System.currentTimeMillis(), onPackages: (Int, Int) -> Unit = { _, _ -> }): NormalCollectionResult {
         val pm = context.packageManager
         val installed = pm.getInstalledPackages(0)
 
@@ -70,8 +70,9 @@ class NormalPackageCollector(private val context: Context) {
         val activeInstallPackages = collectActiveInstallPackages()
         val launcherPackages = collectHomeLauncherPackages(pm)
 
-        val rawPackages = installed.mapNotNull { pkgInfo ->
-            val appInfo = pkgInfo.applicationInfo ?: return@mapNotNull null
+        val rawPackages = installed.mapIndexedNotNull { index, pkgInfo ->
+            if (index % 8 == 0) onPackages(index, installed.size)
+            val appInfo = pkgInfo.applicationInfo ?: return@mapIndexedNotNull null
             val pkgName = pkgInfo.packageName
             val flags = appInfo.flags
             val isSystem = (flags and ApplicationInfo.FLAG_SYSTEM) != 0

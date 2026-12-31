@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import com.ihernux.a55opti.collector.NormalPackageCollector
 import com.ihernux.a55opti.collector.ShizukuReadOnlyBridge
 import com.ihernux.a55opti.collector.ShizukuStatus
+import com.ihernux.a55opti.engine.WorkProgress
 import com.ihernux.a55opti.engine.AccessMode
 import com.ihernux.a55opti.engine.AnalysisReport
 import com.ihernux.a55opti.engine.AppLocale
@@ -59,12 +60,13 @@ data class StoredMeasurement(
     val reasons: String
 )
 
-enum class ScanPhase(val fraction: Float, val labelTr: String, val labelEn: String) {
-    PACKAGES(0.28f, "Paketler ve kullanım okunuyor...", "Reading packages & usage..."),
-    SHIZUKU_ART(0.64f, "ART (dexopt) ve donanım okunuyor...", "Reading ART (dexopt) & hardware..."),
-    ANALYZE_SAVE(0.90f, "Kararlar hesaplanıyor...", "Evaluating & saving...");
-
+data class ScanPhase(val labelTr: String, val labelEn: String, val work: WorkProgress? = null) {
     fun label(isTr: Boolean): String = if (isTr) labelTr else labelEn
+    companion object {
+        val PACKAGES = ScanPhase("Paketler ve kullanım okunuyor…", "Reading packages and usage…")
+        val SHIZUKU_ART = ScanPhase("ART ve donanım verileri bekleniyor…", "Waiting for ART and hardware data…")
+        val ANALYZE_SAVE = ScanPhase("Sonuçlar değerlendiriliyor…", "Evaluating results…")
+    }
 }
 
 class A55OptiRepository(private val context: Context) {
@@ -87,16 +89,21 @@ class A55OptiRepository(private val context: Context) {
         val shizukuReady = shizukuBridge.getStatus() == ShizukuStatus.Ready
         onPhase(ScanPhase.PACKAGES)
         val (normal, shizukuDump) = coroutineScope {
-            val normalDef = async { collector.collect(startedAtMs) }
+            val normalDef = async {
+                collector.collect(startedAtMs) { done, total ->
+                    onPhase(ScanPhase("$done / $total paket okundu", "$done / $total packages read", WorkProgress(done, total)))
+                }
+            }
             val shizukuDef = async {
                 if (shizukuReady) {
-                    onPhase(ScanPhase.SHIZUKU_ART)
                     shizukuBridge.fetchReadOnlyDump()
                 } else {
                     null
                 }
             }
-            normalDef.await() to shizukuDef.await()
+            val inventory = normalDef.await()
+            if (!shizukuDef.isCompleted) onPhase(ScanPhase.SHIZUKU_ART)
+            inventory to shizukuDef.await()
         }
         onPhase(ScanPhase.ANALYZE_SAVE)
 
@@ -458,6 +465,8 @@ class A55OptiRepository(private val context: Context) {
                 val thermalBeforeBg = ShizukuReadOnlyBridge.parseThermalStatus(svc.dumpThermalStatus().orEmpty())
                 val tempBeforeBg = collector.readBatteryTemperatureC()
                 if (OptimizationEngine.isThermalSafe(thermalBeforeBg, tempBeforeBg)) {
+                    onProgress(OptimizationProgress(mode, targets.size, targets.size, null, null,
+                        tempBeforeBg, thermalBeforeBg, completed.toList()))
                     val out = svc.runBackgroundDexoptJob().orEmpty()
                     bgRan = !out.startsWith("ERR:")
                 } else {

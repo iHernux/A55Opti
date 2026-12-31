@@ -6,6 +6,10 @@ import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -756,7 +760,7 @@ fun OptiLanguagePill(
 
 @Composable
 fun OptiPrecisionRing(
-    fraction: Float,
+    fraction: Float?,
     accentColor: Color,
     modifier: Modifier = Modifier,
     size: Dp = 196.dp,
@@ -764,11 +768,14 @@ fun OptiPrecisionRing(
 ) {
     val palette = LocalOptiPalette.current
     val darkTheme = LocalOptiDarkTheme.current
-    val animatedSweep by animateFloatAsState(
-        targetValue = fraction.coerceIn(0f, 1f) * 360f,
-        animationSpec = tween(durationMillis = 520),
-        label = "precisionRingSweep"
-    )
+    val rotation = if (fraction == null) {
+        rememberInfiniteTransition(label = "reading").animateFloat(
+            initialValue = 0f, targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing)),
+            label = "readingAngle"
+        )
+    } else null
+    val sweep = fraction?.coerceIn(0f, 1f)?.times(360f) ?: 86f
     val trackColor = if (darkTheme) Color(0x1CFFFFFF) else Color(0x1611151B)
     val tickColor = palette.tickOff
     val haloColor = accentColor.copy(alpha = if (darkTheme) 0.16f else 0.10f)
@@ -851,7 +858,7 @@ fun OptiPrecisionRing(
                 size = arcSize,
                 style = Stroke(width = strokeW, cap = StrokeCap.Round)
             )
-            if (animatedSweep > 0.5f) {
+            if (sweep > 0f) {
                 drawArc(
                     brush = Brush.sweepGradient(
                         0.0f to accentColor.copy(alpha = 0.72f),
@@ -859,8 +866,8 @@ fun OptiPrecisionRing(
                         1.0f to accentColor.copy(alpha = 0.72f),
                         center = Offset(cx, cy)
                     ),
-                    startAngle = -90f,
-                    sweepAngle = animatedSweep,
+                    startAngle = -90f + (rotation?.value ?: 0f),
+                    sweepAngle = sweep,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
