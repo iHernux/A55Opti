@@ -53,10 +53,14 @@ class RebootAdvisorTest {
             systemUiPssMb = 250,
             systemUiSwapPssMb = 40
         )
-        val advice = RebootAdvisor.evaluate(healthy, systemUiGfx = null, bgDexoptRan = false)
+        val advice = RebootAdvisor.evaluate(healthy, systemUiGfx = null, bgDexoptRan = false, isTr = true)
         assertEquals(RebootVerdict.NOT_NEEDED, advice.verdict)
         assertEquals(0, advice.triggerCount)
         assertTrue(advice.summaryTr.contains("10g 0s"))
+
+        val adviceEn = RebootAdvisor.evaluate(healthy, systemUiGfx = null, bgDexoptRan = false, isTr = false)
+        assertEquals(RebootVerdict.NOT_NEEDED, adviceEn.verdict)
+        assertTrue(adviceEn.summaryTr.contains("10d 0h"))
     }
 
     @Test

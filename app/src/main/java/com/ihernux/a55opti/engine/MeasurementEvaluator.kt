@@ -17,8 +17,10 @@ class MeasurementEvaluator(
             input.screenTimeoutRestoredMs != null &&
             input.screenTimeoutBeforeMs == input.screenTimeoutRestoredMs
         if (!timeoutOk) {
-            reasons += "Ekran zaman aşımı başlangıç değerine geri yüklenmedi veya doğrulanmadı " +
-                "(${input.screenTimeoutBeforeMs} -> ${input.screenTimeoutRestoredMs})."
+            reasons += AppLocale.t(
+                "Ekran zaman aşımı başlangıç değerine geri yüklenmedi veya doğrulanmadı (${input.screenTimeoutBeforeMs} -> ${input.screenTimeoutRestoredMs}).",
+                "Screen timeout was not restored or verified (${input.screenTimeoutBeforeMs} -> ${input.screenTimeoutRestoredMs})."
+            )
             return MeasurementEvaluation(
                 packageName = input.packageName,
                 verdict = MeasurementVerdict.INVALID_SCREEN_TIMEOUT_NOT_RESTORED,
@@ -34,14 +36,20 @@ class MeasurementEvaluator(
         }
 
         if (!input.returnedToPriorApp) {
-            reasons += "Uyarı: Test sonrası önceki sohbete/uygulamaya dönüş doğrulanmadı."
+            reasons += AppLocale.t(
+                "Uyarı: Test sonrası önceki sohbete/uygulamaya dönüş doğrulanmadı.",
+                "Warning: Return to prior app after test was not verified."
+            )
         }
 
         // 2. Fiili ART gecisi dogrulamasi (Sound Assistant ornegi)
         val target = input.treatmentB.targetFilter
         val actual = input.treatmentB.actualFilterAfter
         if (actual == null || actual != target) {
-            reasons += "Hedef ART filtresi ${target.raw} istendi ancak fiili durum ${actual?.raw ?: "boş"} kaldı."
+            reasons += AppLocale.t(
+                "Hedef ART filtresi ${target.raw} istendi ancak fiili durum ${actual?.raw ?: "boş"} kaldı.",
+                "Requested ART filter ${target.raw} but actual state remained ${actual?.raw ?: "empty"}."
+            )
             return MeasurementEvaluation(
                 packageName = input.packageName,
                 verdict = MeasurementVerdict.INVALID_NO_ART_TRANSITION,
@@ -59,8 +67,10 @@ class MeasurementEvaluator(
         // 3. Ornek sayisi kontrolu (1 isinma haric >= 5 soguk acilis)
         val minN = thresholds.minSamplesPerPhase
         if (a1Stats.sampleCount < minN || bStats.sampleCount < minN || a2Stats.sampleCount < minN) {
-            reasons += "1 ısınma hariç faz başına en az $minN soğuk açılış gerekli " +
-                "(A1=${a1Stats.sampleCount}, B=${bStats.sampleCount}, A2=${a2Stats.sampleCount})."
+            reasons += AppLocale.t(
+                "1 ısınma hariç faz başına en az $minN soğuk açılış gerekli (A1=${a1Stats.sampleCount}, B=${bStats.sampleCount}, A2=${a2Stats.sampleCount}).",
+                "At least $minN cold launches per phase required excluding warmup (A1=${a1Stats.sampleCount}, B=${bStats.sampleCount}, A2=${a2Stats.sampleCount})."
+            )
             return MeasurementEvaluation(
                 packageName = input.packageName,
                 verdict = MeasurementVerdict.INVALID_INSUFFICIENT_SAMPLES,
@@ -83,7 +93,10 @@ class MeasurementEvaluator(
         val avgBaseline = (mA1 + mA2) / 2.0
         val controlDriftPct = if (avgBaseline > 0.0) abs(mA2 - mA1) / avgBaseline * 100.0 else 0.0
         if (controlDriftPct > 25.0) {
-            reasons += "A1 ve A2 kontrol fazları arasında yüksek kayma (%${"%.1f".format(controlDriftPct)})."
+            reasons += AppLocale.t(
+                "A1 ve A2 kontrol fazları arasında yüksek kayma (%${"%.1f".format(controlDriftPct)}).",
+                "High drift between A1 and A2 control phases (${"%.1f".format(controlDriftPct)}%)."
+            )
             return MeasurementEvaluation(
                 packageName = input.packageName,
                 verdict = MeasurementVerdict.INVALID_INCONSISTENT_CONTROL,
@@ -106,8 +119,10 @@ class MeasurementEvaluator(
         val meetsThresholds = deltaMs >= thresholds.minImprovementMs && deltaPct >= thresholds.minImprovementPct
 
         return if (consistent && meetsThresholds) {
-            reasons += "B fazı hem A1 (${fmt(mA1)} ms) hem A2 (${fmt(mA2)} ms) ortancasından belirgin hızlı " +
-                "(${fmt(mB)} ms, kazanç ${fmt(deltaMs)} ms / %${fmt(deltaPct)})."
+            reasons += AppLocale.t(
+                "B fazı hem A1 (${fmt(mA1)} ms) hem A2 (${fmt(mA2)} ms) ortancasından belirgin hızlı (${fmt(mB)} ms, kazanç ${fmt(deltaMs)} ms / %${fmt(deltaPct)}).",
+                "Phase B is measurably faster than A1 (${fmt(mA1)} ms) and A2 (${fmt(mA2)} ms) medians (${fmt(mB)} ms, gain ${fmt(deltaMs)} ms / ${fmt(deltaPct)}%)."
+            )
             MeasurementEvaluation(
                 packageName = input.packageName,
                 verdict = MeasurementVerdict.VALID_IMPROVEMENT,
@@ -121,8 +136,10 @@ class MeasurementEvaluator(
                 cooldownReason = null
             )
         } else {
-            reasons += "Anlamlı iyileşme eşiği (>= ${fmt(thresholds.minImprovementMs)} ms ve >= %${fmt(thresholds.minImprovementPct)}) " +
-                "karşılanmadı (A1=${fmt(mA1)}, B=${fmt(mB)}, A2=${fmt(mA2)}, fark=${fmt(deltaMs)} ms / %${fmt(deltaPct)})."
+            reasons += AppLocale.t(
+                "Anlamlı iyileşme eşiği (>= ${fmt(thresholds.minImprovementMs)} ms ve >= %${fmt(thresholds.minImprovementPct)}) karşılanmadı (A1=${fmt(mA1)}, B=${fmt(mB)}, A2=${fmt(mA2)}, fark=${fmt(deltaMs)} ms / %${fmt(deltaPct)}).",
+                "Improvement threshold (>= ${fmt(thresholds.minImprovementMs)} ms and >= ${fmt(thresholds.minImprovementPct)}%) not met (A1=${fmt(mA1)}, B=${fmt(mB)}, A2=${fmt(mA2)}, delta=${fmt(deltaMs)} ms / ${fmt(deltaPct)}%)."
+            )
             MeasurementEvaluation(
                 packageName = input.packageName,
                 verdict = MeasurementVerdict.VALID_NO_GAIN,

@@ -1,15 +1,19 @@
 package com.ihernux.a55opti.engine
 
-enum class OptimizationMode(val labelTr: String) {
-    SELECTIVE_FAST("Akıllı Seçici"),
-    UPDATE_MAINTENANCE("Büyük Güncelleme Bakımı")
+enum class OptimizationMode(val labelTr: String, val labelEn: String) {
+    SELECTIVE_FAST("Akıllı Seçici", "Smart Selective"),
+    UPDATE_MAINTENANCE("Büyük Güncelleme Bakımı", "Update Maintenance");
+
+    fun label(isTr: Boolean = AppLocale.isTurkish()): String = if (isTr) labelTr else labelEn
 }
 
-enum class PackageOptOutcome(val labelTr: String) {
-    COMPILED_VERIFIED("Derlendi"),
-    NO_TRANSITION("Değişmedi"),
-    SKIPPED_THERMAL("Isı durdurdu"),
-    FAILED("Hata")
+enum class PackageOptOutcome(val labelTr: String, val labelEn: String) {
+    COMPILED_VERIFIED("Derlendi", "Compiled"),
+    NO_TRANSITION("Değişmedi", "Unchanged"),
+    SKIPPED_THERMAL("Isı durdurdu", "Thermal stop"),
+    FAILED("Hata", "Failed");
+
+    fun label(isTr: Boolean = AppLocale.isTurkish()): String = if (isTr) labelTr else labelEn
 }
 
 data class PackageOptItemResult(

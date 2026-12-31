@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.ihernux.a55opti.R
+import com.ihernux.a55opti.engine.AppLocale
 import com.ihernux.a55opti.ui.MainActivity
 
 /**
@@ -58,10 +59,13 @@ object PostRebootAutoBlocker {
 
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Yeniden Başlatma Hatırlatıcı",
+            AppLocale.t("Yeniden Başlatma Hatırlatıcı", "Reboot Reminder"),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Yeniden başlatma sonrası Otomatik Engelleyiciyi geri açma kısayolu"
+            description = AppLocale.t(
+                "Yeniden başlatma sonrası Otomatik Engelleyiciyi geri açma kısayolu",
+                "One-tap shortcut to re-enable Auto Blocker after reboot"
+            )
         }
         nm.createNotificationChannel(channel)
 
@@ -78,8 +82,8 @@ object PostRebootAutoBlocker {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
-            .setContentTitle("Yeniden başlatma tamamlandı")
-            .setContentText("Otomatik Engelleyiciyi geri açmak için dokun.")
+            .setContentTitle(AppLocale.t("Yeniden başlatma tamamlandı", "Reboot complete"))
+            .setContentText(AppLocale.t("Otomatik Engelleyiciyi geri açmak için dokun.", "Tap to re-enable Auto Blocker."))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)

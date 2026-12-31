@@ -12,6 +12,7 @@ class BootAutoBlockerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
         if (!PostRebootAutoBlocker.isPending(context)) return
+        AppLanguagePrefs.sync(context)
         PostRebootAutoBlocker.showNotification(context)
     }
 }

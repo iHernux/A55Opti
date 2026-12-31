@@ -1,8 +1,10 @@
 package com.ihernux.a55opti.engine
 
-enum class AccessMode(val labelTr: String) {
-    NORMAL_ONLY("Yalnız Normal APK"),
-    SHIZUKU_READ_ONLY("Shizuku (Salt Okunur)")
+enum class AccessMode(val labelTr: String, val labelEn: String) {
+    NORMAL_ONLY("Yalnız Normal APK", "Normal APK only"),
+    SHIZUKU_READ_ONLY("Shizuku (Salt Okunur)", "Shizuku (Read-only)");
+
+    fun label(isTr: Boolean = AppLocale.isTurkish()): String = if (isTr) labelTr else labelEn
 }
 
 enum class ArtFilter(val raw: String) {
@@ -83,32 +85,36 @@ data class UsageWindowSummary(
     val backgroundWarning: Boolean
 )
 
-enum class ProtectionReason(val labelTr: String) {
-    SYSTEM_PACKAGE("Sistem paketi"),
-    CORE_UID("Çekirdek UID (<10000)"),
-    SHARED_UID_GROUP("Ortak UID grubu"),
-    DISABLED("Devre dışı"),
-    VM_SAFE_MODE("VM_SAFE_MODE"),
-    DEBUGGABLE("Hata ayıklanabilir"),
-    GAME("Oyun"),
-    HEALTH_APP("Sağlık / CGM"),
-    KEYBOARD_IME("Klavye (IME)"),
-    WIDGET_PROVIDER("Widget sağlayıcı"),
-    ACCESSIBILITY_SERVICE("Erişilebilirlik servisi"),
-    ACTIVE_INSTALL_OR_STORE("Aktif kurulum / mağaza"),
-    CARRIER_OR_TELEPHONY("Operatör / taşıyıcı"),
-    LAUNCHER_OR_CRITICAL("Başlatıcı / kritik"),
-    SAMSUNG_MODULE("Samsung modülü")
+enum class ProtectionReason(val labelTr: String, val labelEn: String) {
+    SYSTEM_PACKAGE("Sistem paketi", "System package"),
+    CORE_UID("Çekirdek UID (<10000)", "Core UID (<10000)"),
+    SHARED_UID_GROUP("Ortak UID grubu", "Shared UID group"),
+    DISABLED("Devre dışı", "Disabled"),
+    VM_SAFE_MODE("VM_SAFE_MODE", "VM_SAFE_MODE"),
+    DEBUGGABLE("Hata ayıklanabilir", "Debuggable"),
+    GAME("Oyun", "Game"),
+    HEALTH_APP("Sağlık / CGM", "Health / CGM"),
+    KEYBOARD_IME("Klavye (IME)", "Keyboard (IME)"),
+    WIDGET_PROVIDER("Widget sağlayıcı", "Widget provider"),
+    ACCESSIBILITY_SERVICE("Erişilebilirlik servisi", "Accessibility service"),
+    ACTIVE_INSTALL_OR_STORE("Aktif kurulum / mağaza", "Active install / store"),
+    CARRIER_OR_TELEPHONY("Operatör / taşıyıcı", "Carrier / telephony"),
+    LAUNCHER_OR_CRITICAL("Başlatıcı / kritik", "Launcher / critical"),
+    SAMSUNG_MODULE("Samsung modülü", "Samsung module");
+
+    fun label(isTr: Boolean = AppLocale.isTurkish()): String = if (isTr) labelTr else labelEn
 }
 
-enum class DecisionOutcome(val labelTr: String) {
-    CANDIDATE("Aday"),
-    DO_NOTHING_PROTECTED("Korunan"),
-    DO_NOTHING_ALREADY_OPTIMIZED("Zaten derli"),
-    DO_NOTHING_LOW_USAGE("Düşük kullanım"),
-    DO_NOTHING_RECENT_UPDATE("Yeni güncelleme"),
-    DO_NOTHING_COOLDOWN("Soğumada"),
-    DO_NOTHING_UNCERTAIN("Belirsiz")
+enum class DecisionOutcome(val labelTr: String, val labelEn: String) {
+    CANDIDATE("Aday", "Candidate"),
+    DO_NOTHING_PROTECTED("Korunan", "Protected"),
+    DO_NOTHING_ALREADY_OPTIMIZED("Zaten derli", "Compiled"),
+    DO_NOTHING_LOW_USAGE("Düşük kullanım", "Low use"),
+    DO_NOTHING_RECENT_UPDATE("Yeni güncelleme", "Recent update"),
+    DO_NOTHING_COOLDOWN("Soğumada", "Cooldown"),
+    DO_NOTHING_UNCERTAIN("Belirsiz", "Uncertain");
+
+    fun label(isTr: Boolean = AppLocale.isTurkish()): String = if (isTr) labelTr else labelEn
 }
 
 data class DecisionRecord(
@@ -131,9 +137,11 @@ data class DecisionRecord(
     val backgroundWarning: Boolean
 )
 
-enum class CooldownReason(val labelTr: String) {
-    NO_TRANSITION("ART geçişi oluşmadı"),
-    NO_GAIN("Ölçülen kazanç yok")
+enum class CooldownReason(val labelTr: String, val labelEn: String) {
+    NO_TRANSITION("ART geçişi oluşmadı", "No ART transition"),
+    NO_GAIN("Ölçülen kazanç yok", "No measured gain");
+
+    fun label(isTr: Boolean = AppLocale.isTurkish()): String = if (isTr) labelTr else labelEn
 }
 
 data class CooldownEntry(
@@ -224,13 +232,15 @@ data class MeasurementRunInput(
     val controlA2: MeasurementPhase
 )
 
-enum class MeasurementVerdict(val labelTr: String) {
-    VALID_IMPROVEMENT("Geçerli İyileşme"),
-    VALID_NO_GAIN("Geçerli · Kazanç Yok"),
-    INVALID_NO_ART_TRANSITION("Geçersiz · ART Geçmedi"),
-    INVALID_SCREEN_TIMEOUT_NOT_RESTORED("Geçersiz · Ekran Süresi Dönmedi"),
-    INVALID_INSUFFICIENT_SAMPLES("Geçersiz · Yetersiz Örnek"),
-    INVALID_INCONSISTENT_CONTROL("Geçersiz · Tutarsız Kontrol")
+enum class MeasurementVerdict(val labelTr: String, val labelEn: String) {
+    VALID_IMPROVEMENT("Geçerli İyileşme", "Valid Improvement"),
+    VALID_NO_GAIN("Geçerli · Kazanç Yok", "Valid · No Gain"),
+    INVALID_NO_ART_TRANSITION("Geçersiz · ART Geçmedi", "Invalid · No ART Transition"),
+    INVALID_SCREEN_TIMEOUT_NOT_RESTORED("Geçersiz · Ekran Süresi Dönmedi", "Invalid · Timeout Not Restored"),
+    INVALID_INSUFFICIENT_SAMPLES("Geçersiz · Yetersiz Örnek", "Invalid · Insufficient Samples"),
+    INVALID_INCONSISTENT_CONTROL("Geçersiz · Tutarsız Kontrol", "Invalid · Inconsistent Control");
+
+    fun label(isTr: Boolean = AppLocale.isTurkish()): String = if (isTr) labelTr else labelEn
 }
 
 data class PhaseStats(

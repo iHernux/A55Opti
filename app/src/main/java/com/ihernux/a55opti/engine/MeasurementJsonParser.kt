@@ -11,7 +11,7 @@ object MeasurementJsonParser {
     fun parse(jsonText: String): MeasurementRunInput {
         val root = JSONObject(jsonText)
         val pkg = root.getString("packageName").trim()
-        require(pkg.isNotEmpty()) { "packageName boş olamaz." }
+        require(pkg.isNotEmpty()) { AppLocale.t("packageName boş olamaz.", "packageName cannot be empty.") }
 
         val timeoutBefore = if (root.isNull("screenTimeoutBeforeMs")) null else root.optLong("screenTimeoutBeforeMs")
         val timeoutTest = if (root.isNull("screenTimeoutTestMs")) null else root.optLong("screenTimeoutTestMs")
@@ -58,7 +58,7 @@ object MeasurementJsonParser {
 
     fun sampleTemplateJson(): String = """
         {
-          "packageName": "ornek.paket.adi",
+          "packageName": "${AppLocale.t("ornek.paket.adi", "com.example.app")}",
           "versionCode": 1,
           "screenTimeoutBeforeMs": 30000,
           "screenTimeoutTestMs": 600000,

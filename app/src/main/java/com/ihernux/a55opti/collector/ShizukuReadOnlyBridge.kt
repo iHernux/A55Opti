@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
+import com.ihernux.a55opti.engine.AppLocale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
@@ -37,18 +38,18 @@ class ShizukuReadOnlyBridge(private val context: Context) {
     fun getStatus(): ShizukuStatus {
         return try {
             if (!Shizuku.pingBinder()) {
-                ShizukuStatus.Unavailable("Shizuku servisi çalışmıyor.")
+                ShizukuStatus.Unavailable(AppLocale.t("Shizuku servisi çalışmıyor.", "Shizuku service is not running."))
             } else if (Shizuku.isPreV11()) {
-                ShizukuStatus.Unavailable("Shizuku sürümü eski (v11+ gerekli).")
+                ShizukuStatus.Unavailable(AppLocale.t("Shizuku sürümü eski (v11+ gerekli).", "Shizuku is outdated (v11+ required)."))
             } else if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
                 ShizukuStatus.Ready
             } else if (Shizuku.shouldShowRequestPermissionRationale()) {
-                ShizukuStatus.PermissionRequired("Shizuku izni reddedildi; ayarlardan izin verin.")
+                ShizukuStatus.PermissionRequired(AppLocale.t("Shizuku izni reddedildi; ayarlardan izin verin.", "Shizuku permission denied; allow in settings."))
             } else {
-                ShizukuStatus.PermissionRequired("Shizuku erişim izni verilmedi.")
+                ShizukuStatus.PermissionRequired(AppLocale.t("Shizuku erişim izni verilmedi.", "Shizuku permission not granted."))
             }
         } catch (e: Throwable) {
-            ShizukuStatus.Unavailable("Shizuku kullanılamıyor (${e.javaClass.simpleName}).")
+            ShizukuStatus.Unavailable(AppLocale.t("Shizuku kullanılamıyor (${e.javaClass.simpleName}).", "Shizuku unavailable (${e.javaClass.simpleName})."))
         }
     }
 

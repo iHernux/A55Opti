@@ -3,10 +3,12 @@ package com.ihernux.a55opti.engine
 import java.util.Locale
 import kotlin.math.floor
 
-enum class RebootVerdict(val labelTr: String) {
-    NOT_NEEDED("Gerek yok"),
-    OPTIONAL("İsteğe bağlı"),
-    RECOMMENDED("Önerilir")
+enum class RebootVerdict(val labelTr: String, val labelEn: String) {
+    NOT_NEEDED("Gerek yok", "Not needed"),
+    OPTIONAL("İsteğe bağlı", "Optional"),
+    RECOMMENDED("Önerilir", "Recommended");
+
+    fun label(isTr: Boolean = AppLocale.isTurkish()): String = if (isTr) labelTr else labelEn
 }
 
 data class HardwareHealthSnapshot(
@@ -39,15 +41,18 @@ data class HardwareHealthSnapshot(
         }
 
     val uptimeFormattedTr: String
-        get() {
-            val totalHours = floor(uptimeHours.coerceAtLeast(0.0)).toInt()
-            val days = totalHours / 24
-            val hours = totalHours % 24
-            return when {
-                days > 0 -> "${days}g ${hours}s"
-                else -> "${hours}s"
-            }
+        get() = uptimeFormatted(true)
+
+    fun uptimeFormatted(isTr: Boolean): String {
+        val totalHours = floor(uptimeHours.coerceAtLeast(0.0)).toInt()
+        val days = totalHours / 24
+        val hours = totalHours % 24
+        return if (isTr) {
+            if (days > 0) "${days}g ${hours}s" else "${hours}s"
+        } else {
+            if (days > 0) "${days}d ${hours}h" else "${hours}h"
         }
+    }
 
     fun encode(): String = listOf(
         String.format(Locale.US, "%.2f", uptimeHours),
@@ -178,31 +183,36 @@ object RebootAdvisor {
     fun evaluate(
         hw: HardwareHealthSnapshot?,
         systemUiGfx: SystemUiGfxStats?,
-        bgDexoptRan: Boolean = false
+        bgDexoptRan: Boolean = false,
+        isTr: Boolean = AppLocale.isTurkish()
     ): RebootAdvice {
         val reasons = mutableListOf<String>()
 
         val swapPct = hw?.swapUsedPercent
         if (swapPct != null && swapPct >= 90.0) {
-            reasons += "zRAM %${swapPct.toInt()} dolu"
+            reasons += AppLocale.t(isTr, "zRAM %${swapPct.toInt()} dolu", "zRAM ${swapPct.toInt()}% full")
         }
 
         val ramAvailPct = hw?.ramAvailablePercent
         if (ramAvailPct != null && ramAvailPct <= 18.0) {
-            reasons += "Boş RAM %${ramAvailPct.toInt()}"
+            reasons += AppLocale.t(isTr, "Boş RAM %${ramAvailPct.toInt()}", "Free RAM ${ramAvailPct.toInt()}%")
         }
 
         val psiFull = hw?.psiMemFullAvg300 ?: 0.0
         val psiSome = hw?.psiMemSomeAvg300 ?: 0.0
         if (psiFull >= 2.0 || psiSome >= 5.0) {
-            reasons += "Çekirdek bellek basıncı yüksek"
+            reasons += AppLocale.t(isTr, "Çekirdek bellek basıncı yüksek", "High kernel memory pressure")
         }
 
         val sysUiSwap = hw?.systemUiSwapPssMb ?: 0
         val sysUiPss = hw?.systemUiPssMb ?: 0
         val sysServerPss = hw?.systemServerPssMb ?: 0
         when {
-            sysUiSwap >= 200 -> reasons += "SystemUI $sysUiSwap MB swap'ta"
+            sysUiSwap >= 200 -> reasons += AppLocale.t(
+                isTr,
+                "SystemUI $sysUiSwap MB swap'ta",
+                "SystemUI $sysUiSwap MB in swap"
+            )
             sysUiPss >= 450 -> reasons += "SystemUI $sysUiPss MB PSS"
             sysServerPss >= 550 -> reasons += "system_server $sysServerPss MB PSS"
         }
@@ -211,11 +221,16 @@ object RebootAdvisor {
             systemUiGfx.totalFrames >= 1000 &&
             (systemUiGfx.jankyPercent >= 12.0 || (systemUiGfx.p99Ms ?: 0) >= 150)
         ) {
-            reasons += "SystemUI takılma %${String.format(Locale.US, "%.1f", systemUiGfx.jankyPercent)}"
+            val pct = String.format(Locale.US, "%.1f", systemUiGfx.jankyPercent)
+            reasons += AppLocale.t(isTr, "SystemUI takılma %$pct", "SystemUI jank $pct%")
         }
 
         if (bgDexoptRan) {
-            reasons += "Arka plan dexopt sistem süreçlerini güncelledi"
+            reasons += AppLocale.t(
+                isTr,
+                "Arka plan dexopt sistem süreçlerini güncelledi",
+                "Background dexopt updated system processes"
+            )
         }
 
         val verdict = when {
@@ -224,15 +239,28 @@ object RebootAdvisor {
             else -> RebootVerdict.NOT_NEEDED
         }
 
-        val uptimePart = hw?.let { "Açık: ${it.uptimeFormattedTr}" }
+        val uptimePart = hw?.let {
+            AppLocale.t(isTr, "Açık: ${it.uptimeFormatted(true)}", "Up: ${it.uptimeFormatted(false)}")
+        }
         val summary = if (reasons.isEmpty()) {
             val base = buildList {
-                ramAvailPct?.let { add("Boş RAM %${it.toInt()}") }
-                swapPct?.let { add("zRAM %${it.toInt()}") }
+                ramAvailPct?.let {
+                    add(AppLocale.t(isTr, "Boş RAM %${it.toInt()}", "Free RAM ${it.toInt()}%"))
+                }
+                swapPct?.let {
+                    add(AppLocale.t(isTr, "zRAM %${it.toInt()}", "zRAM ${it.toInt()}%"))
+                }
                 uptimePart?.let { add(it) }
             }
-            if (base.isNotEmpty()) "Bellek sağlıklı · ${base.joinToString(" · ")}"
-            else "Donanım göstergeleri sağlıklı; yeniden başlatma gerekmiyor."
+            if (base.isNotEmpty()) {
+                AppLocale.t(isTr, "Bellek sağlıklı · ", "Memory healthy · ") + base.joinToString(" · ")
+            } else {
+                AppLocale.t(
+                    isTr,
+                    "Donanım göstergeleri sağlıklı; yeniden başlatma gerekmiyor.",
+                    "Hardware metrics look healthy; no reboot needed."
+                )
+            }
         } else {
             (reasons + listOfNotNull(uptimePart)).joinToString(" · ")
         }

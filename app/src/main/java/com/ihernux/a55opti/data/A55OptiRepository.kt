@@ -8,6 +8,7 @@ import com.ihernux.a55opti.collector.ShizukuReadOnlyBridge
 import com.ihernux.a55opti.collector.ShizukuStatus
 import com.ihernux.a55opti.engine.AccessMode
 import com.ihernux.a55opti.engine.AnalysisReport
+import com.ihernux.a55opti.engine.AppLocale
 import com.ihernux.a55opti.engine.ArtFilter
 import com.ihernux.a55opti.engine.CooldownEntry
 import com.ihernux.a55opti.engine.CooldownReason
@@ -100,10 +101,16 @@ class A55OptiRepository(private val context: Context) {
             localHw
         }
         val thermalNote = when {
-            shizukuDump == null -> "Shizuku kapalı; ART ve termal sorgu atlandı."
-            thermalStatus == null -> "Termal durum okunamadı."
-            thermalStatus >= 4 -> "Yüksek termal durum ($thermalStatus); derleme denemesi önerilmez."
-            else -> "Termal durum normal ($thermalStatus)."
+            shizukuDump == null -> AppLocale.t(
+                "Shizuku kapalı; ART ve termal sorgu atlandı.",
+                "Shizuku is off; ART and thermal checks skipped."
+            )
+            thermalStatus == null -> AppLocale.t("Termal durum okunamadı.", "Thermal status unavailable.")
+            thermalStatus >= 4 -> AppLocale.t(
+                "Yüksek termal durum ($thermalStatus); derleme denemesi önerilmez.",
+                "High thermal status ($thermalStatus); compile not recommended."
+            )
+            else -> AppLocale.t("Termal durum normal ($thermalStatus).", "Thermal status normal ($thermalStatus).")
         }
 
         val db = dbHelper.writableDatabase
@@ -338,7 +345,10 @@ class A55OptiRepository(private val context: Context) {
                         afterStatus = target.artStatus,
                         outcome = PackageOptOutcome.SKIPPED_THERMAL,
                         durationMs = 0L,
-                        detail = "Isı güvenlik sınırı aşıldı (termal=${thermal ?: "-"}, pil=${tempC ?: "-"} C)."
+                        detail = AppLocale.t(
+                            "Isı güvenlik sınırı aşıldı (termal=${thermal ?: "-"}, pil=${tempC ?: "-"} C).",
+                            "Thermal safety limit reached (thermal=${thermal ?: "-"}, battery=${tempC ?: "-"} C)."
+                        )
                     )
                     break
                 }
@@ -376,7 +386,10 @@ class A55OptiRepository(private val context: Context) {
                             reason = CooldownReason.NO_TRANSITION,
                             versionCode = pkgMeta?.versionCode ?: 0L,
                             lastUpdateTimeMs = pkgMeta?.lastUpdateTimeMs ?: 0L,
-                            note = "Derleme sonrası durum ${afterStatus.raw} kaldı."
+                            note = AppLocale.t(
+                                "Derleme sonrası durum ${afterStatus.raw} kaldı.",
+                                "Post-compile state stayed ${afterStatus.raw}."
+                            )
                         )
                         PackageOptItemResult(
                             packageName = target.packageName,
@@ -385,7 +398,10 @@ class A55OptiRepository(private val context: Context) {
                             afterStatus = afterStatus,
                             outcome = PackageOptOutcome.NO_TRANSITION,
                             durationMs = dur,
-                            detail = "Komut döndü ama durum ${afterStatus.raw} kaldı (soğumaya alındı)."
+                            detail = AppLocale.t(
+                                "Komut döndü ama durum ${afterStatus.raw} kaldı (soğumaya alındı).",
+                                "Command finished but state remained ${afterStatus.raw} (cooldown set)."
+                            )
                         )
                     }
                 }

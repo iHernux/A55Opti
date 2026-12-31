@@ -6,10 +6,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 
-enum class AutoBlockerState(val labelTr: String) {
-    ENABLED("Açık"),
-    DISABLED("Kapalı"),
-    UNKNOWN("Kontrol et")
+import com.ihernux.a55opti.engine.AppLocale
+
+enum class AutoBlockerState(val labelTr: String, val labelEn: String) {
+    ENABLED("Açık", "On"),
+    DISABLED("Kapalı", "Off"),
+    UNKNOWN("Kontrol et", "Check");
+
+    fun label(isTr: Boolean = AppLocale.isTurkish()): String = if (isTr) labelTr else labelEn
 }
 
 object AutoBlockerHelper {

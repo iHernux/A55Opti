@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ihernux.a55opti.ui.OptiIcons
+import com.ihernux.a55opti.engine.AppLanguageMode
 import com.ihernux.a55opti.ui.theme.LocalOptiDarkTheme
 import com.ihernux.a55opti.ui.theme.LocalOptiPalette
 import dev.chrisbanes.haze.HazeState
@@ -639,7 +640,8 @@ fun OptiSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     placeholder: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    clearContentDescription: String = "Clear"
 ) {
     val palette = LocalOptiPalette.current
     val darkTheme = LocalOptiDarkTheme.current
@@ -691,9 +693,61 @@ fun OptiSearchBar(
             ) {
                 Icon(
                     imageVector = OptiIcons.Close,
-                    contentDescription = "Temizle",
+                    contentDescription = clearContentDescription,
                     tint = palette.inkSecondary,
                     modifier = Modifier.size(13.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun OptiLanguagePill(
+    mode: AppLanguageMode,
+    isTr: Boolean,
+    onSelect: (AppLanguageMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalOptiPalette.current
+    val darkTheme = LocalOptiDarkTheme.current
+    val items = listOf(
+        AppLanguageMode.SYSTEM to (if (isTr) "Oto" else "Auto"),
+        AppLanguageMode.TR to "TR",
+        AppLanguageMode.EN to "EN"
+    )
+
+    Row(
+        modifier = modifier
+            .height(30.dp)
+            .clip(CircleShape)
+            .background(if (darkTheme) Color(0xFF17171C) else Color(0xFFFFFFFF))
+            .border(0.75.dp, palette.hairline, CircleShape)
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEach { (itemMode, label) ->
+            val selected = mode == itemMode
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(if (selected) palette.ctaBg else Color.Transparent)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onSelect(itemMode) }
+                    )
+                    .padding(horizontal = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 11.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    letterSpacing = 0.sp,
+                    color = if (selected) palette.ctaInk else palette.inkSecondary,
+                    maxLines = 1
                 )
             }
         }

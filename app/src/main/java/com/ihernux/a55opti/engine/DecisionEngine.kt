@@ -139,23 +139,29 @@ class DecisionEngine(
         nowMs: Long
     ): Triple<DecisionOutcome, Double, String> {
         if (protections.isNotEmpty()) {
-            val text = protections.joinToString(", ") { it.labelTr }
+            val text = protections.joinToString(", ") { it.label() }
             return Triple(
                 DecisionOutcome.DO_NOTHING_PROTECTED,
                 0.0,
-                "Sert koruma nedeniyle dokunulmuyor: $text."
+                AppLocale.t(
+                    "Sert koruma nedeniyle dokunulmuyor: $text.",
+                    "Skipped due to hard protection: $text."
+                )
             )
         }
 
         if (!usageAccessGranted || !shizukuAvailable) {
             val missing = buildList {
-                if (!usageAccessGranted) add("kullanım erişimi")
-                if (!shizukuAvailable) add("Shizuku ART durumu")
-            }.joinToString(" ve ")
+                if (!usageAccessGranted) add(AppLocale.t("kullanım erişimi", "usage access"))
+                if (!shizukuAvailable) add(AppLocale.t("Shizuku ART durumu", "Shizuku ART state"))
+            }.joinToString(AppLocale.t(" ve ", " and "))
             return Triple(
                 DecisionOutcome.DO_NOTHING_UNCERTAIN,
                 0.0,
-                "Eksik veri ($missing) nedeniyle işlem önerilmiyor."
+                AppLocale.t(
+                    "Eksik veri ($missing) nedeniyle işlem önerilmiyor.",
+                    "No action recommended due to missing data ($missing)."
+                )
             )
         }
 
@@ -163,7 +169,10 @@ class DecisionEngine(
             return Triple(
                 DecisionOutcome.DO_NOTHING_UNCERTAIN,
                 0.0,
-                "Birincil ART derleme durumu okunamadı (${artStatus.raw})."
+                AppLocale.t(
+                    "Birincil ART derleme durumu okunamadı (${artStatus.raw}).",
+                    "Primary ART compile state could not be read (${artStatus.raw})."
+                )
             )
         }
 
@@ -172,7 +181,10 @@ class DecisionEngine(
             return Triple(
                 DecisionOutcome.DO_NOTHING_ALREADY_OPTIMIZED,
                 0.0,
-                "Zaten ${artStatus.raw}$reasonPart durumunda; ek derleme gereksiz."
+                AppLocale.t(
+                    "Zaten ${artStatus.raw}$reasonPart durumunda; ek derleme gereksiz.",
+                    "Already ${artStatus.raw}$reasonPart; extra compile unnecessary."
+                )
             )
         }
 
@@ -182,7 +194,10 @@ class DecisionEngine(
             return Triple(
                 DecisionOutcome.DO_NOTHING_RECENT_UPDATE,
                 0.0,
-                "Yeni kurulum/güncelleme sonrası 48 saat bekleme aktif (~$remainingHours sa kaldı)."
+                AppLocale.t(
+                    "Yeni kurulum/güncelleme sonrası 48 saat bekleme aktif (~$remainingHours sa kaldı).",
+                    "48h post-install/update grace period active (~${remainingHours}h left)."
+                )
             )
         }
 
@@ -190,7 +205,10 @@ class DecisionEngine(
             return Triple(
                 DecisionOutcome.DO_NOTHING_COOLDOWN,
                 0.0,
-                "Soğumada (${cooldown.reason.labelTr}); sürüm güncellenmedikçe tekrar önerilmez."
+                AppLocale.t(
+                    "Soğumada (${cooldown.reason.label()}); sürüm güncellenmedikçe tekrar önerilmez.",
+                    "In cooldown (${cooldown.reason.label()}); skipped until updated."
+                )
             )
         }
 
@@ -198,23 +216,33 @@ class DecisionEngine(
             return Triple(
                 DecisionOutcome.DO_NOTHING_UNCERTAIN,
                 0.0,
-                "Ön plan kullanım özeti yok; eksik gözlem sıfır sayılmadığı için bekleniyor."
+                AppLocale.t(
+                    "Ön plan kullanım özeti yok; eksik gözlem sıfır sayılmadığı için bekleniyor.",
+                    "No foreground usage summary yet; missing observation is not treated as zero."
+                )
             )
         }
 
         val launches = usage.launchCountObserved
         val bgSuffix = if (usage.backgroundWarning) {
-            " (Arka plan tüketim uyarısı tek başına derleme gerekçesi değildir.)"
+            AppLocale.t(
+                " (Arka plan tüketim uyarısı tek başına derleme gerekçesi değildir.)",
+                " (Background warning alone is not a compile trigger.)"
+            )
         } else {
             ""
         }
 
         if (usage.foregroundMs14d < thresholds.minForegroundMs14d) {
             val min = usage.foregroundMs14d / 60_000L
+            val threshMin = thresholds.minForegroundMs14d / 60_000L
             return Triple(
                 DecisionOutcome.DO_NOTHING_LOW_USAGE,
                 0.0,
-                "Son 14 günde ön plan kullanımı düşük ($min dk < ${thresholds.minForegroundMs14d / 60_000L} dk).$bgSuffix"
+                AppLocale.t(
+                    "Son 14 günde ön plan kullanımı düşük ($min dk < $threshMin dk).$bgSuffix",
+                    "Low 14-day foreground usage ($min min < $threshMin min).$bgSuffix"
+                )
             )
         }
 
@@ -222,7 +250,10 @@ class DecisionEngine(
             return Triple(
                 DecisionOutcome.DO_NOTHING_UNCERTAIN,
                 0.0,
-                "Açılış sayısı penceresi yetersiz (${usage.observedLaunchDays} gün); ölçüm belirsiz.$bgSuffix"
+                AppLocale.t(
+                    "Açılış sayısı penceresi yetersiz (${usage.observedLaunchDays} gün); ölçüm belirsiz.$bgSuffix",
+                    "Insufficient launch observation window (${usage.observedLaunchDays}d); uncertain.$bgSuffix"
+                )
             )
         }
 
@@ -230,7 +261,10 @@ class DecisionEngine(
             return Triple(
                 DecisionOutcome.DO_NOTHING_LOW_USAGE,
                 0.0,
-                "Gözlemlenen açılış sayısı düşük ($launches < ${thresholds.minLaunches14d}).$bgSuffix"
+                AppLocale.t(
+                    "Gözlemlenen açılış sayısı düşük ($launches < ${thresholds.minLaunches14d}).$bgSuffix",
+                    "Low observed launch count ($launches < ${thresholds.minLaunches14d}).$bgSuffix"
+                )
             )
         }
 
@@ -238,7 +272,10 @@ class DecisionEngine(
             return Triple(
                 DecisionOutcome.DO_NOTHING_UNCERTAIN,
                 0.0,
-                "Belirsizlik eşik üstünde (${"%.2f".format(uncertainty)} > ${thresholds.maxUncertaintyForCandidate})."
+                AppLocale.t(
+                    "Belirsizlik eşik üstünde (${"%.2f".format(uncertainty)} > ${thresholds.maxUncertaintyForCandidate}).",
+                    "Uncertainty above threshold (${"%.2f".format(uncertainty)} > ${thresholds.maxUncertaintyForCandidate})."
+                )
             )
         }
 
@@ -250,7 +287,10 @@ class DecisionEngine(
         return Triple(
             DecisionOutcome.CANDIDATE,
             (score * 10.0).toInt() / 10.0,
-            "Üçüncü taraf verify adayı: 14g ${usage.foregroundMs14d / 60_000L} dk, $launches açılış (${usage.observedLaunchDays}g pencere). Yalnız A-B-A ölçümüyle denenmeli.$bgSuffix"
+            AppLocale.t(
+                "Üçüncü taraf verify adayı: 14g ${usage.foregroundMs14d / 60_000L} dk, $launches açılış (${usage.observedLaunchDays}g pencere). Yalnız A-B-A ölçümüyle denenmeli.$bgSuffix",
+                "Third-party verify candidate: 14d ${usage.foregroundMs14d / 60_000L} min, $launches launches (${usage.observedLaunchDays}d window). Test with A-B-A measurement.$bgSuffix"
+            )
         )
     }
 
