@@ -220,8 +220,8 @@ private enum class AppFilter(
     ),
     CANDIDATE(
         "Aday", "Candidates",
-        "Sık kullanılan, korumasız ve hâlâ derlenmemiş (verify) paketler; asıl optimizasyon hedefi.",
-        "Frequently used, unprotected third-party packages still in verify state."
+        "Kullanılan veya yeni güncellenmiş, korumasız ve ham (verify) uygulamalar; asıl optimizasyon hedefi.",
+        "Used or recently updated unprotected apps still in verify state; primary optimization targets."
     ),
     SPLIT_VERIFY(
         "Split verify", "Split verify",
@@ -240,8 +240,8 @@ private enum class AppFilter(
     ),
     PROTECTED(
         "Korunan", "Protected",
-        "Sistem, One UI, oyun, klavye, widget, operatör veya sağlık/CGM paketleri; dokunulmaz.",
-        "System, One UI, games, IMEs, widgets, carrier, or health/CGM packages; never touched."
+        "Knox, çekirdek sistem, ortak UID, GMS, başlatıcı, oyun, klavye, şebeke veya hata ayıklama paketleri; dokunulmaz.",
+        "Knox, core system, shared UID, GMS, launcher, games, IMEs, telephony, or debuggable packages; never touched."
     ),
     SHARED_UID(
         "Ortak UID", "Shared UID",
@@ -557,8 +557,8 @@ private fun A55OptiApp(
                     Text(
                         AppLocale.t(
                             isTr,
-                            "Korumasız üçüncü taraf verify paketlerini ($maintenanceTargets aday) speed-profile ile derler. Sistem, oyun, sağlık ve widget paketlerine dokunmaz; 40 °C’de veya sıcaklık okunamazsa durur.",
-                            "Compiles unprotected third-party verify packages ($maintenanceTargets candidates) with speed-profile. Skips system, games, health, and widget apps; stops at 40 °C or when temperature is unavailable."
+                            "Korumasız tüm ham (verify) uygulamaları ($maintenanceTargets aday) speed-profile ile derler. Knox, çekirdek sistem, ortak UID, GMS, başlatıcı ve oyunlara dokunmaz; 40 °C’de veya sıcaklık okunamazsa durur.",
+                            "Compiles all unprotected verify apps ($maintenanceTargets candidates) with speed-profile. Skips Knox, core system, shared UID, GMS, launcher, and games; stops at 40 °C or when temperature is unavailable."
                         ),
                         style = MaterialTheme.typography.bodySmall
                     )

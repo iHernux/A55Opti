@@ -3,18 +3,33 @@ package com.ihernux.a55opti.engine
 class ProtectionClassifier(
     private val extraProtectedPackages: Set<String> = emptySet()
 ) {
-    private val healthPackages = setOf(
-        "com.glucowise.app",
-        "com.sec.android.app.shealth"
+    private val criticalSystemPackages = setOf(
+        "com.google.android.gms",
+        "com.google.android.gsf",
+        "com.android.systemui",
+        "com.sec.android.app.launcher",
+        "com.samsung.android.rampart",
+        "com.android.settings"
     )
 
-    private val healthPrefixes = listOf(
-        "com.abbott.",
-        "com.freestylelibre.",
-        "com.sibionics.",
-        "com.dexcom.",
-        "com.medtronic.",
-        "com.lifescan."
+    private val knoxKeywords = listOf(
+        "knox",
+        "klms",
+        "securitylogagent",
+        "vaultkeeper",
+        "keychain",
+        "samsungpass",
+        "authfw",
+        "tima",
+        "mdm"
+    )
+
+    private val knoxPrefixes = listOf(
+        "com.sec.enterprise.",
+        "com.samsung.knox.",
+        "com.samsung.android.knox.",
+        "com.samsung.android.biometrics.",
+        "com.samsung.android.bio."
     )
 
     private val storeAndDownloadPackages = setOf(
@@ -49,15 +64,34 @@ class ProtectionClassifier(
     ): List<ProtectionReason> {
         val reasons = mutableListOf<ProtectionReason>()
         val name = pkg.packageName.lowercase()
+        val isSys = pkg.isSystem || pkg.isUpdatedSystem
 
-        if (pkg.isSystem || pkg.isUpdatedSystem) {
-            reasons += ProtectionReason.SYSTEM_PACKAGE
-        }
         if (pkg.uid < 10_000) {
             reasons += ProtectionReason.CORE_UID
         }
         if (sharedUidCount > 1) {
             reasons += ProtectionReason.SHARED_UID_GROUP
+        }
+        if (pkg.isLauncherOrHome || name in criticalSystemPackages || isKnoxOrSecurity(name) || name in extraProtectedPackages) {
+            reasons += ProtectionReason.LAUNCHER_OR_CRITICAL
+        }
+        if (isSys && !pkg.hasLaunchIntent) {
+            reasons += ProtectionReason.SYSTEM_PACKAGE
+        }
+        if (samsungModulePrefixes.any { name.startsWith(it) } && !pkg.hasLaunchIntent) {
+            reasons += ProtectionReason.SAMSUNG_MODULE
+        }
+        if (isCarrierOrTelephony(name, isSys)) {
+            reasons += ProtectionReason.CARRIER_OR_TELEPHONY
+        }
+        if (pkg.isActiveInstall || name in storeAndDownloadPackages) {
+            reasons += ProtectionReason.ACTIVE_INSTALL_OR_STORE
+        }
+        if (pkg.isKeyboard) {
+            reasons += ProtectionReason.KEYBOARD_IME
+        }
+        if (pkg.isAccessibilityService) {
+            reasons += ProtectionReason.ACCESSIBILITY_SERVICE
         }
         if (!pkg.isEnabled) {
             reasons += ProtectionReason.DISABLED
@@ -71,46 +105,23 @@ class ProtectionClassifier(
         if (pkg.isGame) {
             reasons += ProtectionReason.GAME
         }
-        if (pkg.isKeyboard) {
-            reasons += ProtectionReason.KEYBOARD_IME
-        }
-        if (pkg.isWidgetProvider) {
-            reasons += ProtectionReason.WIDGET_PROVIDER
-        }
-        if (pkg.isAccessibilityService) {
-            reasons += ProtectionReason.ACCESSIBILITY_SERVICE
-        }
-        if (pkg.isLauncherOrHome) {
-            reasons += ProtectionReason.LAUNCHER_OR_CRITICAL
-        }
-        if (pkg.isActiveInstall || name in storeAndDownloadPackages) {
-            reasons += ProtectionReason.ACTIVE_INSTALL_OR_STORE
-        }
-        if (name in healthPackages || name in extraProtectedPackages || healthPrefixes.any { name.startsWith(it) }) {
-            reasons += ProtectionReason.HEALTH_APP
-        }
-        if (isCarrierOrTelephony(name, pkg)) {
-            reasons += ProtectionReason.CARRIER_OR_TELEPHONY
-        }
-        if (samsungModulePrefixes.any { name.startsWith(it) }) {
-            reasons += ProtectionReason.SAMSUNG_MODULE
-        }
 
         return reasons.distinct()
     }
 
-    private fun isCarrierOrTelephony(lowerName: String, pkg: RawPackageInfo): Boolean {
-        if (lowerName == "com.vodafone.selfservis") return true
+    private fun isKnoxOrSecurity(lowerName: String): Boolean {
+        if (knoxPrefixes.any { lowerName.startsWith(it) }) return true
+        return knoxKeywords.any { lowerName.contains(it) }
+    }
+
+    private fun isCarrierOrTelephony(lowerName: String, isSystem: Boolean): Boolean {
+        if (!isSystem) return false
         if (carrierKeywords.any { lowerName.contains(it) }) return true
-        if ((pkg.isSystem || pkg.isUpdatedSystem) && (
-                lowerName.contains(".ims") ||
-                    lowerName.contains("stk") ||
-                    lowerName.contains("ril") ||
-                    lowerName.contains("carrier")
-                )
-        ) {
-            return true
-        }
-        return false
+        return lowerName.contains(".ims") ||
+            lowerName.contains("stk") ||
+            lowerName.contains("ril") ||
+            lowerName.contains("carrier") ||
+            lowerName.contains("telephony") ||
+            lowerName.contains("sim")
     }
 }

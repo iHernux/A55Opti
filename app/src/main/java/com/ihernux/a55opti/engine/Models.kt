@@ -163,10 +163,11 @@ data class SharedUidGroupSummary(
 )
 
 data class EngineThresholds(
-    val minForegroundMs14d: Long = 10L * 60L * 1000L,
-    val minLaunches14d: Int = 5,
-    val minObservedLaunchDays: Int = 3,
-    val postUpdateCooldownMs: Long = 48L * 60L * 60L * 1000L,
+    val minForegroundMs14d: Long = 1L * 60L * 1000L,
+    val minLaunches14d: Int = 1,
+    val minObservedLaunchDays: Int = 1,
+    val postUpdateCooldownMs: Long = 0L,
+    val recentUpdateEligibleWindowMs: Long = 7L * 24L * 60L * 60L * 1000L,
     val maxUncertaintyForCandidate: Double = 0.30,
     val emaAlpha: Double = 0.25,
     val minImprovementMs: Double = 50.0,

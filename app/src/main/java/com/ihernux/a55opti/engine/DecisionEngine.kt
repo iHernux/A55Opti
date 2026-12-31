@@ -92,13 +92,16 @@ class DecisionEngine(
                 )
             }
 
+        val pkgByName = packages.associateBy { it.packageName }
         val systemCount = packages.count { it.isSystem || it.isUpdatedSystem }
         val thirdPartyCount = packages.size - systemCount
-        val verifySystem = decisions.count {
-            it.artStatus == ArtFilter.VERIFY && ProtectionReason.SYSTEM_PACKAGE in it.protectionReasons
+        val verifySystem = decisions.count { d ->
+            val p = pkgByName[d.packageName]
+            d.artStatus == ArtFilter.VERIFY && (p?.isSystem == true || p?.isUpdatedSystem == true)
         }
-        val verifyThirdParty = decisions.count {
-            it.artStatus == ArtFilter.VERIFY && ProtectionReason.SYSTEM_PACKAGE !in it.protectionReasons
+        val verifyThirdParty = decisions.count { d ->
+            val p = pkgByName[d.packageName]
+            d.artStatus == ArtFilter.VERIFY && !(p?.isSystem == true || p?.isUpdatedSystem == true)
         }
         val candidateCount = decisions.count { it.outcome == DecisionOutcome.CANDIDATE }
 
@@ -189,7 +192,9 @@ class DecisionEngine(
         }
 
         val lastChangedMs = maxOf(pkg.lastUpdateTimeMs, pkg.firstInstallTimeMs)
-        if (lastChangedMs > 0L && (nowMs - lastChangedMs) < thresholds.postUpdateCooldownMs) {
+        if (thresholds.postUpdateCooldownMs > 0L && lastChangedMs > 0L &&
+            (nowMs - lastChangedMs) < thresholds.postUpdateCooldownMs
+        ) {
             val remainingHours = ((thresholds.postUpdateCooldownMs - (nowMs - lastChangedMs)) / 3_600_000L) + 1L
             return Triple(
                 DecisionOutcome.DO_NOTHING_RECENT_UPDATE,
@@ -208,6 +213,27 @@ class DecisionEngine(
                 AppLocale.t(
                     "Soğumada (${cooldown.reason.label()}); sürüm güncellenmedikçe tekrar önerilmez.",
                     "In cooldown (${cooldown.reason.label()}); skipped until updated."
+                )
+            )
+        }
+
+        val isRecentlyUpdatedLauncher = pkg.hasLaunchIntent &&
+            lastChangedMs > 0L &&
+            thresholds.recentUpdateEligibleWindowMs > 0L &&
+            (nowMs - lastChangedMs) <= thresholds.recentUpdateEligibleWindowMs
+        if (isRecentlyUpdatedLauncher) {
+            val usageBoost = if (usage != null) {
+                min(20.0, (usage.foregroundMs14d.toDouble() / (30.0 * 60_000.0)) * 20.0)
+            } else {
+                0.0
+            }
+            val score = ((80.0 + usageBoost) * 10.0).toInt() / 10.0
+            return Triple(
+                DecisionOutcome.CANDIDATE,
+                score,
+                AppLocale.t(
+                    "Yakın zamanda güncellendi ve ham (verify) durumda; optimize edilmeye hazır.",
+                    "Recently updated and in verify state; ready to optimize."
                 )
             )
         }
@@ -288,8 +314,8 @@ class DecisionEngine(
             DecisionOutcome.CANDIDATE,
             (score * 10.0).toInt() / 10.0,
             AppLocale.t(
-                "Üçüncü taraf verify adayı: 14g ${usage.foregroundMs14d / 60_000L} dk, $launches açılış (${usage.observedLaunchDays}g pencere). Yalnız A-B-A ölçümüyle denenmeli.$bgSuffix",
-                "Third-party verify candidate: 14d ${usage.foregroundMs14d / 60_000L} min, $launches launches (${usage.observedLaunchDays}d window). Test with A-B-A measurement.$bgSuffix"
+                "Verify adayı: 14g ${usage.foregroundMs14d / 60_000L} dk, $launches açılış (${usage.observedLaunchDays}g pencere).$bgSuffix",
+                "Verify candidate: 14d ${usage.foregroundMs14d / 60_000L} min, $launches launches (${usage.observedLaunchDays}d window).$bgSuffix"
             )
         )
     }

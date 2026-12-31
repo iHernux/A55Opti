@@ -108,8 +108,7 @@ class DecisionEngineTest {
             cooledPkg.packageName to PackageArtRecord(cooledPkg.packageName, ArtFilter.VERIFY, "cmdline", false, emptyList())
         )
         val usageMap = mapOf(
-            recentPkg.packageName to UsageWindowSummary(recentPkg.packageName, 30 * 60_000L, 10, 8, 5, nowMs, 2 * 60_000.0, false),
-            bgPkg.packageName to UsageWindowSummary(bgPkg.packageName, 2 * 60_000L, 2, 5, 5, nowMs, 10_000.0, backgroundWarning = true),
+            bgPkg.packageName to UsageWindowSummary(bgPkg.packageName, 10_000L, 0, 5, 5, nowMs, 1_000.0, backgroundWarning = true),
             cooledPkg.packageName to UsageWindowSummary(cooledPkg.packageName, 40 * 60_000L, 15, 10, 7, nowMs, 3 * 60_000.0, false)
         )
         val cooldowns = mapOf(
@@ -124,6 +123,7 @@ class DecisionEngineTest {
             )
         )
 
+        // Default thresholds: freshly updated launcher app is immediately eligible; old low-usage & cooldown stay skipped.
         val report = engine.analyze(
             meta = meta(AccessMode.SHIZUKU_READ_ONLY),
             packages = listOf(recentPkg, bgPkg, cooledPkg),
@@ -131,11 +131,24 @@ class DecisionEngineTest {
             usageSummaries = usageMap,
             cooldowns = cooldowns
         )
-        assertEquals(0, report.candidateCount)
-        assertTrue(report.isHealthyNoOp)
-        assertEquals(DecisionOutcome.DO_NOTHING_RECENT_UPDATE, report.decisions.first { it.packageName == recentPkg.packageName }.outcome)
+        assertEquals(1, report.candidateCount)
+        assertFalse(report.isHealthyNoOp)
+        assertEquals(DecisionOutcome.CANDIDATE, report.decisions.first { it.packageName == recentPkg.packageName }.outcome)
         assertEquals(DecisionOutcome.DO_NOTHING_LOW_USAGE, report.decisions.first { it.packageName == bgPkg.packageName }.outcome)
         assertEquals(DecisionOutcome.DO_NOTHING_COOLDOWN, report.decisions.first { it.packageName == cooledPkg.packageName }.outcome)
+
+        // Custom 48h grace window still produces DO_NOTHING_RECENT_UPDATE.
+        val strictEngine = DecisionEngine(EngineThresholds(postUpdateCooldownMs = 48L * 60L * 60L * 1000L))
+        val strictReport = strictEngine.analyze(
+            meta = meta(AccessMode.SHIZUKU_READ_ONLY),
+            packages = listOf(recentPkg, bgPkg, cooledPkg),
+            artRecords = artMap,
+            usageSummaries = usageMap,
+            cooldowns = cooldowns
+        )
+        assertEquals(0, strictReport.candidateCount)
+        assertTrue(strictReport.isHealthyNoOp)
+        assertEquals(DecisionOutcome.DO_NOTHING_RECENT_UPDATE, strictReport.decisions.first { it.packageName == recentPkg.packageName }.outcome)
     }
 
     @Test
