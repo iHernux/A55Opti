@@ -1,0 +1,182 @@
+package com.ihernux.a55opti.engine
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+
+class DecisionEngineTest {
+    private val engine = DecisionEngine()
+    private val nowMs = 1_798_700_000_000L
+    private val tenDaysAgo = nowMs - 10L * 24L * 60L * 60L * 1000L
+
+    private fun normalPkg(
+        name: String,
+        uid: Int = 10499,
+        lastUpdateMs: Long = tenDaysAgo,
+        version: Long = 10L
+    ) = RawPackageInfo(
+        packageName = name,
+        label = name,
+        uid = uid,
+        isSystem = false,
+        isUpdatedSystem = false,
+        isEnabled = true,
+        isVmSafeMode = false,
+        isDebuggable = false,
+        isGame = false,
+        isKeyboard = false,
+        isAccessibilityService = false,
+        isWidgetProvider = false,
+        isActiveInstall = false,
+        isLauncherOrHome = false,
+        versionCode = version,
+        lastUpdateTimeMs = lastUpdateMs,
+        firstInstallTimeMs = tenDaysAgo,
+        hasLaunchIntent = true
+    )
+
+    private fun meta(mode: AccessMode, usageGranted: Boolean = true) = ScanSnapshotMeta(
+        timestampMs = nowMs,
+        accessMode = mode,
+        usageAccessGranted = usageGranted,
+        scanDurationMs = 120L,
+        batteryLevelPct = 70,
+        batteryTempC = 30.0,
+        thermalStatus = 0,
+        thermalNote = "Normal"
+    )
+
+    @Test
+    fun missingShizukuProducesUncertainAndHealthyNoOp() {
+        val pkg = normalPkg("org.example.reader")
+        val usage = UsageWindowSummary(pkg.packageName, 30 * 60_000L, 12, 10, 7, nowMs, 3 * 60_000.0, false)
+        val report = engine.analyze(
+            meta = meta(AccessMode.NORMAL_ONLY),
+            packages = listOf(pkg),
+            artRecords = emptyMap(),
+            usageSummaries = mapOf(pkg.packageName to usage),
+            cooldowns = emptyMap()
+        )
+        assertEquals(0, report.candidateCount)
+        assertTrue(report.isHealthyNoOp)
+        assertEquals(DecisionOutcome.DO_NOTHING_UNCERTAIN, report.decisions.single().outcome)
+    }
+
+    @Test
+    fun eligibleThirdPartyVerifyBecomesCandidate() {
+        val pkg = normalPkg("org.example.reader")
+        val art = PackageArtRecord(pkg.packageName, ArtFilter.VERIFY, "vdex", false, emptyList())
+        val usage = UsageWindowSummary(pkg.packageName, 25 * 60_000L, 10, 8, 5, nowMs, 2 * 60_000.0, false)
+        val report = engine.analyze(
+            meta = meta(AccessMode.SHIZUKU_READ_ONLY),
+            packages = listOf(pkg),
+            artRecords = mapOf(pkg.packageName to art),
+            usageSummaries = mapOf(pkg.packageName to usage),
+            cooldowns = emptyMap()
+        )
+        assertEquals(1, report.candidateCount)
+        assertEquals(DecisionOutcome.CANDIDATE, report.decisions.single().outcome)
+    }
+
+    @Test
+    fun recentUpdateAndBackgroundWarningAndCooldownAreRespected() {
+        val recentPkg = normalPkg("org.example.recent", uid = 10491, lastUpdateMs = nowMs - 2L * 60L * 60L * 1000L)
+        val bgPkg = normalPkg("org.example.bgonly", uid = 10492)
+        val cooledPkg = normalPkg("org.example.cooled", uid = 10493, version = 5L)
+
+        val artMap = mapOf(
+            recentPkg.packageName to PackageArtRecord(recentPkg.packageName, ArtFilter.VERIFY, "install", false, emptyList()),
+            bgPkg.packageName to PackageArtRecord(bgPkg.packageName, ArtFilter.VERIFY, "vdex", false, emptyList()),
+            cooledPkg.packageName to PackageArtRecord(cooledPkg.packageName, ArtFilter.VERIFY, "cmdline", false, emptyList())
+        )
+        val usageMap = mapOf(
+            recentPkg.packageName to UsageWindowSummary(recentPkg.packageName, 30 * 60_000L, 10, 8, 5, nowMs, 2 * 60_000.0, false),
+            bgPkg.packageName to UsageWindowSummary(bgPkg.packageName, 2 * 60_000L, 2, 5, 5, nowMs, 10_000.0, backgroundWarning = true),
+            cooledPkg.packageName to UsageWindowSummary(cooledPkg.packageName, 40 * 60_000L, 15, 10, 7, nowMs, 3 * 60_000.0, false)
+        )
+        val cooldowns = mapOf(
+            cooledPkg.packageName to CooldownEntry(
+                packageName = cooledPkg.packageName,
+                reason = CooldownReason.NO_GAIN,
+                recordedAtMs = nowMs - 1000L,
+                versionCode = 5L,
+                lastUpdateTimeMs = cooledPkg.lastUpdateTimeMs,
+                expiresAtMs = nowMs + 100_000_000L,
+                note = "Kazanç yok"
+            )
+        )
+
+        val report = engine.analyze(
+            meta = meta(AccessMode.SHIZUKU_READ_ONLY),
+            packages = listOf(recentPkg, bgPkg, cooledPkg),
+            artRecords = artMap,
+            usageSummaries = usageMap,
+            cooldowns = cooldowns
+        )
+        assertEquals(0, report.candidateCount)
+        assertEquals(DecisionOutcome.DO_NOTHING_RECENT_UPDATE, report.decisions.first { it.packageName == recentPkg.packageName }.outcome)
+        assertEquals(DecisionOutcome.DO_NOTHING_LOW_USAGE, report.decisions.first { it.packageName == bgPkg.packageName }.outcome)
+        assertEquals(DecisionOutcome.DO_NOTHING_COOLDOWN, report.decisions.first { it.packageName == cooledPkg.packageName }.outcome)
+    }
+
+    @Test
+    fun realA55CsvMatchesObservedCountsWhenPresent() {
+        val csvPath = System.getenv("A55_SNAPSHOT_CSV")?.takeIf { it.isNotBlank() }
+        assumeTrue("A55_SNAPSHOT_CSV tanımlı değil; yerel snapshot testi atlanıyor.", csvPath != null)
+        val csvFile = File(csvPath!!)
+        assumeTrue("Yerel A55 CSV dosyası bu ortamda yok; atlanıyor.", csvFile.exists())
+
+        val lines = csvFile.readLines(Charsets.UTF_8).drop(1).filter { it.isNotBlank() }
+        val pkgs = mutableListOf<RawPackageInfo>()
+        val art = mutableMapOf<String, PackageArtRecord>()
+
+        for (line in lines) {
+            val cols = line.split(";")
+            val pkgName = cols[0].removePrefix("\uFEFF")
+            val isSystem = cols[1] == "Sistem"
+            val uid = cols[2].toInt()
+            val disabled = cols[4] == "1"
+            val filter = ArtFilter.parse(cols[9])
+            pkgs += RawPackageInfo(
+                packageName = pkgName,
+                label = pkgName,
+                uid = uid,
+                isSystem = isSystem,
+                isUpdatedSystem = false,
+                isEnabled = !disabled,
+                isVmSafeMode = false,
+                isDebuggable = false,
+                isGame = pkgName == "com.hasbro.riskbigscreen",
+                isKeyboard = false,
+                isAccessibilityService = false,
+                isWidgetProvider = pkgName == "com.ihernux.glasswidgets",
+                isActiveInstall = false,
+                isLauncherOrHome = false,
+                versionCode = 1L,
+                lastUpdateTimeMs = tenDaysAgo,
+                firstInstallTimeMs = tenDaysAgo,
+                hasLaunchIntent = true
+            )
+            art[pkgName] = PackageArtRecord(pkgName, filter, "", false, emptyList())
+        }
+
+        val report = engine.analyze(
+            meta = meta(AccessMode.SHIZUKU_READ_ONLY, usageGranted = true),
+            packages = pkgs,
+            artRecords = art,
+            usageSummaries = emptyMap(),
+            cooldowns = emptyMap()
+        )
+
+        assertEquals(575, report.totalPackages)
+        assertEquals(11, report.sharedUidGroupCount)
+        assertEquals(130, report.sharedUidPackageCount)
+        assertEquals(256, report.verifyTotal)
+        assertEquals(241, report.verifySystem)
+        assertEquals(15, report.verifyThirdParty)
+        assertEquals(0, report.candidateCount)
+        assertTrue(report.isHealthyNoOp)
+    }
+}

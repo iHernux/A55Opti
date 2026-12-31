@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.A55Opti" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F4F6F9</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+</resources>

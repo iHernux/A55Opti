@@ -1,0 +1,108 @@
+package com.ihernux.a55opti.engine
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MeasurementEvaluatorTest {
+    private val evaluator = MeasurementEvaluator()
+
+    @Test
+    fun soundAssistantNoTransitionIsInvalidAndTriggersCooldown() {
+        val run = MeasurementRunInput(
+            packageName = "com.samsung.android.soundassistant",
+            recordedAtMs = 1000L,
+            versionCode = 1L,
+            screenTimeoutBeforeMs = 30_000L,
+            screenTimeoutTestMs = 600_000L,
+            screenTimeoutRestoredMs = 30_000L,
+            returnedToPriorApp = true,
+            baselineA1 = MeasurementPhase("A1", ArtFilter.VERIFY, ArtFilter.VERIFY, "vdex", listOf(500, 400, 410, 420, 405, 415)),
+            treatmentB = MeasurementPhase("B", ArtFilter.SPEED, ArtFilter.VERIFY, "verify", listOf(500, 400, 410, 420, 405, 415)),
+            controlA2 = MeasurementPhase("A2", ArtFilter.VERIFY, ArtFilter.VERIFY, "vdex", listOf(500, 400, 410, 420, 405, 415))
+        )
+        val result = evaluator.evaluate(run)
+        assertEquals(MeasurementVerdict.INVALID_NO_ART_TRANSITION, result.verdict)
+        assertTrue(result.shouldTriggerCooldown)
+        assertEquals(CooldownReason.NO_TRANSITION, result.cooldownReason)
+    }
+
+    @Test
+    fun unrestoredScreenTimeoutInvalidatesMeasurement() {
+        val run = MeasurementRunInput(
+            packageName = "org.example.app",
+            recordedAtMs = 1000L,
+            versionCode = 1L,
+            screenTimeoutBeforeMs = 30_000L,
+            screenTimeoutTestMs = 600_000L,
+            screenTimeoutRestoredMs = 600_000L,
+            returnedToPriorApp = true,
+            baselineA1 = MeasurementPhase("A1", ArtFilter.VERIFY, ArtFilter.VERIFY, "vdex", listOf(900, 740, 750, 760, 755, 745)),
+            treatmentB = MeasurementPhase("B", ArtFilter.SPEED, ArtFilter.SPEED, "cmdline", listOf(780, 620, 635, 630, 640, 625)),
+            controlA2 = MeasurementPhase("A2", ArtFilter.VERIFY, ArtFilter.VERIFY, "cmdline", listOf(880, 745, 760, 752, 748, 755))
+        )
+        val result = evaluator.evaluate(run)
+        assertEquals(MeasurementVerdict.INVALID_SCREEN_TIMEOUT_NOT_RESTORED, result.verdict)
+        assertFalse(result.shouldTriggerCooldown)
+    }
+
+    @Test
+    fun riskShortSeriesIsRejectedForInsufficientSamples() {
+        val run = MeasurementRunInput(
+            packageName = "com.hasbro.riskbigscreen",
+            recordedAtMs = 1000L,
+            versionCode = 1L,
+            screenTimeoutBeforeMs = 30_000L,
+            screenTimeoutTestMs = 600_000L,
+            screenTimeoutRestoredMs = 30_000L,
+            returnedToPriorApp = true,
+            baselineA1 = MeasurementPhase("A1", ArtFilter.VERIFY, ArtFilter.VERIFY, "vdex-dm", listOf(1075, 756, 672, 624)),
+            treatmentB = MeasurementPhase("B", ArtFilter.SPEED, ArtFilter.SPEED, "cmdline", listOf(710, 857, 768, 712)),
+            controlA2 = MeasurementPhase("A2", ArtFilter.VERIFY, ArtFilter.VERIFY, "cmdline", listOf(828, 890, 707, 636))
+        )
+        val result = evaluator.evaluate(run)
+        assertEquals(MeasurementVerdict.INVALID_INSUFFICIENT_SAMPLES, result.verdict)
+    }
+
+    @Test
+    fun consistentImprovementAboveThresholdsIsAccepted() {
+        val run = MeasurementRunInput(
+            packageName = "org.example.app",
+            recordedAtMs = 1000L,
+            versionCode = 1L,
+            screenTimeoutBeforeMs = 30_000L,
+            screenTimeoutTestMs = 600_000L,
+            screenTimeoutRestoredMs = 30_000L,
+            returnedToPriorApp = true,
+            baselineA1 = MeasurementPhase("A1", ArtFilter.VERIFY, ArtFilter.VERIFY, "vdex", listOf(920, 750, 745, 760, 755, 740)),
+            treatmentB = MeasurementPhase("B", ArtFilter.SPEED_PROFILE, ArtFilter.SPEED_PROFILE, "cmdline", listOf(760, 620, 630, 615, 625, 622)),
+            controlA2 = MeasurementPhase("A2", ArtFilter.VERIFY, ArtFilter.VERIFY, "cmdline", listOf(900, 748, 755, 752, 745, 760))
+        )
+        val result = evaluator.evaluate(run)
+        assertEquals(MeasurementVerdict.VALID_IMPROVEMENT, result.verdict)
+        assertFalse(result.shouldTriggerCooldown)
+        assertTrue((result.deltaMs ?: 0.0) >= 50.0)
+        assertTrue((result.deltaPct ?: 0.0) >= 8.0)
+    }
+
+    @Test
+    fun noGainWithEnoughSamplesTriggersCooldown() {
+        val run = MeasurementRunInput(
+            packageName = "com.hasbro.riskbigscreen",
+            recordedAtMs = 1000L,
+            versionCode = 2L,
+            screenTimeoutBeforeMs = 30_000L,
+            screenTimeoutTestMs = 600_000L,
+            screenTimeoutRestoredMs = 30_000L,
+            returnedToPriorApp = true,
+            baselineA1 = MeasurementPhase("A1", ArtFilter.VERIFY, ArtFilter.VERIFY, "vdex-dm", listOf(1075, 756, 714, 720, 700, 710)),
+            treatmentB = MeasurementPhase("B", ArtFilter.SPEED, ArtFilter.SPEED, "cmdline", listOf(710, 740, 755, 735, 760, 745)),
+            controlA2 = MeasurementPhase("A2", ArtFilter.VERIFY, ArtFilter.VERIFY, "cmdline", listOf(828, 765, 770, 760, 750, 768))
+        )
+        val result = evaluator.evaluate(run)
+        assertEquals(MeasurementVerdict.VALID_NO_GAIN, result.verdict)
+        assertTrue(result.shouldTriggerCooldown)
+        assertEquals(CooldownReason.NO_GAIN, result.cooldownReason)
+    }
+}

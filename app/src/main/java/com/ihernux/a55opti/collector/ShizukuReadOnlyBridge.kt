@@ -1,0 +1,118 @@
+package com.ihernux.a55opti.collector
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.IBinder
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import rikka.shizuku.Shizuku
+
+sealed class ShizukuStatus {
+    data object Ready : ShizukuStatus()
+    data class PermissionRequired(val message: String) : ShizukuStatus()
+    data class Unavailable(val reason: String) : ShizukuStatus()
+}
+
+data class ShizukuReadOnlyDump(
+    val dexoptRaw: String,
+    val thermalRaw: String,
+    val systemUiGfxRaw: String = "",
+    val autoBlockerState: Int? = null
+)
+
+class ShizukuReadOnlyBridge(private val context: Context) {
+    private val serviceArgs: Shizuku.UserServiceArgs by lazy {
+        Shizuku.UserServiceArgs(
+            ComponentName(context.packageName, ReadOnlyShellService::class.java.name)
+        )
+            .daemon(false)
+            .processNameSuffix("opti_shell")
+            .debuggable(false)
+            .version(3)
+    }
+
+    fun getStatus(): ShizukuStatus {
+        return try {
+            if (!Shizuku.pingBinder()) {
+                ShizukuStatus.Unavailable("Shizuku servisi çalışmıyor.")
+            } else if (Shizuku.isPreV11()) {
+                ShizukuStatus.Unavailable("Shizuku sürümü eski (v11+ gerekli).")
+            } else if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                ShizukuStatus.Ready
+            } else if (Shizuku.shouldShowRequestPermissionRationale()) {
+                ShizukuStatus.PermissionRequired("Shizuku izni reddedildi; ayarlardan izin verin.")
+            } else {
+                ShizukuStatus.PermissionRequired("Shizuku erişim izni verilmedi.")
+            }
+        } catch (e: Throwable) {
+            ShizukuStatus.Unavailable("Shizuku kullanılamıyor (${e.javaClass.simpleName}).")
+        }
+    }
+
+    fun requestPermission(requestCode: Int) {
+        try {
+            if (Shizuku.pingBinder() && !Shizuku.isPreV11()) {
+                Shizuku.requestPermission(requestCode)
+            }
+        } catch (_: Throwable) {
+            // Shizuku yoksa sessizce Normal modda kalinir.
+        }
+    }
+
+    suspend fun <T> withService(block: suspend (IReadOnlyShellService) -> T): T? {
+        if (getStatus() != ShizukuStatus.Ready) return null
+
+        val binderDeferred = CompletableDeferred<IReadOnlyShellService?>()
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                binderDeferred.complete(IReadOnlyShellService.Stub.asInterface(service))
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                if (!binderDeferred.isCompleted) binderDeferred.complete(null)
+            }
+        }
+
+        return try {
+            Shizuku.bindUserService(serviceArgs, connection)
+            val svc = withTimeoutOrNull(5_000L) { binderDeferred.await() } ?: return null
+            block(svc)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try {
+                Shizuku.unbindUserService(serviceArgs, connection, true)
+            } catch (_: Throwable) {
+                // Baglanti zaten kapanmis olabilir.
+            }
+        }
+    }
+
+    suspend fun fetchReadOnlyDump(): ShizukuReadOnlyDump? = withService { svc ->
+        val dexopt = svc.dumpPackageDexopt().orEmpty()
+        val thermal = svc.dumpThermalStatus().orEmpty()
+        val gfx = svc.dumpSystemUiGfxInfo().orEmpty()
+        val abState = try {
+            svc.readAutoBlockerState()
+        } catch (_: Throwable) {
+            -1
+        }
+        if (dexopt.startsWith("ERR:") || dexopt.isBlank()) null
+        else ShizukuReadOnlyDump(
+            dexoptRaw = dexopt,
+            thermalRaw = thermal,
+            systemUiGfxRaw = gfx,
+            autoBlockerState = if (abState == 0 || abState == 1) abState else null
+        )
+    }
+
+    companion object {
+        fun parseThermalStatus(rawDump: String): Int? {
+            if (rawDump.isBlank() || rawDump.startsWith("ERR:")) return null
+            val match = Regex("Thermal Status:\\s*(\\d+)", RegexOption.IGNORE_CASE).find(rawDump)
+            return match?.groupValues?.get(1)?.toIntOrNull()
+        }
+    }
+}
