@@ -13,6 +13,7 @@ Selective, measurement-driven Android ART (`speed-profile`) optimizer and inspec
 ## Highlights
 
 - **Offline-first & minimal footprint:** No `INTERNET` permission, `allowBackup="false"`, no `WorkManager`, no RAM cleaner, no fake booster routines (`2.4 MB` R8 release APK).
+- **Auto-scan on launch & honest Normal mode:** Automatically runs a real read-only scan on launch (and after granting Shizuku/Usage access) with live phase readouts inside the ring — zero fake delays. When Shizuku is off, it honestly displays a partial blue `Limited` ring with `--` for unread ART metrics and offers a context-aware primary action (`Allow Shizuku` / `Start Shizuku` / `Optimize N Apps` / `Rescan Now`).
 - **Two access modes:**
   - **Normal mode:** Inventories installed packages, shared UID groups, dynamic protections, and rolling 14-day foreground usage (`PACKAGE_USAGE_STATS`). Honestly reports `0` candidates when ART status cannot be read.
   - **Optional Shizuku mode:** Uses a strictly allowlisted AIDL `UserService` (`IReadOnlyShellService.aidl`) to read `dexopt` status, `thermalservice`, live SystemUI `gfxinfo`, hardware health telemetry, and Auto Blocker state (`rampart_main_switch_enabled`), and to run controlled selective `cmd package compile -m speed-profile <pkg>`, optional `cmd package bg-dexopt-job`, or user-confirmed `svc power reboot`.

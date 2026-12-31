@@ -1,6 +1,7 @@
 package com.ihernux.a55opti.engine
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -49,7 +50,7 @@ class DecisionEngineTest {
     )
 
     @Test
-    fun missingShizukuProducesUncertainAndHealthyNoOp() {
+    fun missingShizukuProducesUncertainAndNotHealthyNoOp() {
         val pkg = normalPkg("org.example.reader")
         val usage = UsageWindowSummary(pkg.packageName, 30 * 60_000L, 12, 10, 7, nowMs, 3 * 60_000.0, false)
         val report = engine.analyze(
@@ -60,7 +61,7 @@ class DecisionEngineTest {
             cooldowns = emptyMap()
         )
         assertEquals(0, report.candidateCount)
-        assertTrue(report.isHealthyNoOp)
+        assertFalse(report.isHealthyNoOp)
         assertEquals(DecisionOutcome.DO_NOTHING_UNCERTAIN, report.decisions.single().outcome)
     }
 
@@ -116,6 +117,7 @@ class DecisionEngineTest {
             cooldowns = cooldowns
         )
         assertEquals(0, report.candidateCount)
+        assertTrue(report.isHealthyNoOp)
         assertEquals(DecisionOutcome.DO_NOTHING_RECENT_UPDATE, report.decisions.first { it.packageName == recentPkg.packageName }.outcome)
         assertEquals(DecisionOutcome.DO_NOTHING_LOW_USAGE, report.decisions.first { it.packageName == bgPkg.packageName }.outcome)
         assertEquals(DecisionOutcome.DO_NOTHING_COOLDOWN, report.decisions.first { it.packageName == cooledPkg.packageName }.outcome)

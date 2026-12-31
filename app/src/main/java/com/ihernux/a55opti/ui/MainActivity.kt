@@ -71,7 +71,9 @@ import com.ihernux.a55opti.collector.AutoBlockerState
 import com.ihernux.a55opti.collector.PostRebootAutoBlocker
 import com.ihernux.a55opti.collector.ShizukuStatus
 import com.ihernux.a55opti.data.A55OptiRepository
+import com.ihernux.a55opti.data.ScanPhase
 import com.ihernux.a55opti.data.StoredMeasurement
+import com.ihernux.a55opti.engine.AccessMode
 import com.ihernux.a55opti.engine.AnalysisReport
 import com.ihernux.a55opti.engine.AppLanguageMode
 import com.ihernux.a55opti.engine.AppLocale
@@ -280,6 +282,7 @@ private fun A55OptiApp(
     var dbSizeBytes by remember { mutableStateOf(0L) }
 
     var isBusy by remember { mutableStateOf(false) }
+    var scanPhase by remember { mutableStateOf<ScanPhase?>(null) }
     var progress by remember { mutableStateOf<OptimizationProgress?>(null) }
     var lastSummary by remember { mutableStateOf<OptimizationSummary?>(null) }
     var statusNote by remember { mutableStateOf<String?>(null) }
@@ -290,6 +293,9 @@ private fun A55OptiApp(
     var pendingAutoBlockerAfterReboot by remember {
         mutableStateOf(PostRebootAutoBlocker.isPending(context))
     }
+    var initialScanStarted by remember { mutableStateOf(false) }
+    var lastShizukuReady by remember { mutableStateOf(false) }
+    var lastUsageGranted by remember { mutableStateOf(false) }
 
     val usageGranted = remember(refreshKey) { repository.hasUsageAccess() }
     val shizukuStatus = remember(refreshKey) { repository.shizukuStatus() }
@@ -336,38 +342,79 @@ private fun A55OptiApp(
         pendingAutoBlockerAfterReboot = PostRebootAutoBlocker.isPending(context)
     }
 
-    LaunchedEffect(Unit) {
-        report = repository.loadLatestReport()
-        measurements = repository.loadMeasurements()
-        dbSizeBytes = repository.databaseSizeBytes()
+    fun runScanOnly() {
+        if (isBusy) return
+        scope.launch {
+            isBusy = true
+            progress = null
+            scanPhase = ScanPhase.PACKAGES
+            statusNote = null
+            try {
+                val scanned = repository.runReadOnlyScan { phase ->
+                    scanPhase = phase
+                }
+                report = scanned
+                dbSizeBytes = repository.databaseSizeBytes()
+                statusNote = when {
+                    scanned.meta.accessMode != AccessMode.SHIZUKU_READ_ONLY -> AppLocale.t(
+                        isTr,
+                        "Normal mod · ${scanned.totalPackages} paket tarandı (${scanned.meta.scanDurationMs} ms). ART için Shizuku gerekli.",
+                        "Normal mode · ${scanned.totalPackages} packages scanned (${scanned.meta.scanDurationMs} ms). Shizuku required for ART."
+                    )
+                    scanned.candidateCount > 0 -> AppLocale.t(
+                        isTr,
+                        "${scanned.candidateCount} aday bulundu (${scanned.meta.scanDurationMs} ms). Optimize etmek için dokun.",
+                        "${scanned.candidateCount} candidates found (${scanned.meta.scanDurationMs} ms). Tap to optimize."
+                    )
+                    else -> AppLocale.t(
+                        isTr,
+                        "${scanned.totalPackages} paket tarandı (${scanned.meta.scanDurationMs} ms) · işlem gerekmedi.",
+                        "${scanned.totalPackages} packages scanned (${scanned.meta.scanDurationMs} ms) · all optimized."
+                    )
+                }
+            } catch (e: Throwable) {
+                statusNote = "${AppLocale.t(isTr, "Hata", "Error")}: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                scanPhase = null
+                isBusy = false
+            }
+        }
     }
 
-    fun startFlow(mode: OptimizationMode, runBgDexopt: Boolean) {
+    fun runOptimizeOnly(mode: OptimizationMode, runBgDexopt: Boolean) {
+        if (isBusy) return
         scope.launch {
             isBusy = true
             lastSummary = null
             progress = null
-            statusNote = AppLocale.t(isTr, "Paketler ve ART durumu taranıyor...", "Scanning packages and ART status...")
             try {
-                val scanned = repository.runReadOnlyScan()
-                report = scanned
-                dbSizeBytes = repository.databaseSizeBytes()
+                val current = report?.takeIf { it.meta.accessMode == AccessMode.SHIZUKU_READ_ONLY }
+                    ?: run {
+                        scanPhase = ScanPhase.PACKAGES
+                        val fresh = repository.runReadOnlyScan { phase -> scanPhase = phase }
+                        report = fresh
+                        dbSizeBytes = repository.databaseSizeBytes()
+                        scanPhase = null
+                        fresh
+                    }
 
-                val targets = OptimizationEngine.selectTargets(scanned, mode)
-                if (scanned.meta.accessMode.name == "SHIZUKU_READ_ONLY" && (targets.isNotEmpty() || runBgDexopt)) {
+                val targets = OptimizationEngine.selectTargets(current, mode)
+                if (current.meta.accessMode == AccessMode.SHIZUKU_READ_ONLY && (targets.isNotEmpty() || runBgDexopt)) {
                     statusNote = AppLocale.t(
                         isTr,
                         "${targets.size} uygulama kontrol ediliyor...",
                         "Checking ${targets.size} apps..."
                     )
                     val summary = repository.runControlledOptimization(
-                        report = scanned,
+                        report = current,
                         mode = mode,
                         runBgDexopt = runBgDexopt,
                         onProgress = { progress = it }
                     )
                     lastSummary = summary
-                    val refreshed = repository.runReadOnlyScan()
+                    scanPhase = ScanPhase.PACKAGES
+                    val refreshed = repository.runReadOnlyScan { phase -> scanPhase = phase }
+                    scanPhase = null
                     report = refreshed
                     dbSizeBytes = repository.databaseSizeBytes()
                     statusNote = if (summary.stoppedByThermal) {
@@ -398,27 +445,47 @@ private fun A55OptiApp(
                         }
                     }
                 } else {
-                    statusNote = when {
-                        scanned.meta.accessMode.name != "SHIZUKU_READ_ONLY" ->
-                            AppLocale.t(
-                                isTr,
-                                "Tarama bitti (${scanned.meta.scanDurationMs} ms). Derleme için Shizuku gerekli.",
-                                "Scan finished (${scanned.meta.scanDurationMs} ms). Shizuku required to compile."
-                            )
-                        else -> AppLocale.t(
+                    statusNote = if (current.meta.accessMode != AccessMode.SHIZUKU_READ_ONLY) {
+                        AppLocale.t(
                             isTr,
-                            "Her şey zaten optimize · işlem gerekmedi (${scanned.meta.scanDurationMs} ms).",
-                            "Everything is already optimized · no action needed (${scanned.meta.scanDurationMs} ms)."
+                            "Derleme için Shizuku gerekli.",
+                            "Shizuku required to compile."
+                        )
+                    } else {
+                        AppLocale.t(
+                            isTr,
+                            "Optimize edilecek aday yok.",
+                            "No eligible candidates to optimize."
                         )
                     }
                 }
             } catch (e: Throwable) {
                 statusNote = "${AppLocale.t(isTr, "Hata", "Error")}: ${e.message ?: e.javaClass.simpleName}"
             } finally {
+                scanPhase = null
                 progress = null
                 isBusy = false
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        report = repository.loadLatestReport()
+        measurements = repository.loadMeasurements()
+        dbSizeBytes = repository.databaseSizeBytes()
+        lastShizukuReady = (shizukuStatus == ShizukuStatus.Ready)
+        lastUsageGranted = usageGranted
+        initialScanStarted = true
+        runScanOnly()
+    }
+
+    LaunchedEffect(shizukuStatus, usageGranted) {
+        val nowShizuku = (shizukuStatus == ShizukuStatus.Ready)
+        if (initialScanStarted && !isBusy && ((nowShizuku && !lastShizukuReady) || (usageGranted && !lastUsageGranted))) {
+            runScanOnly()
+        }
+        lastShizukuReady = nowShizuku
+        lastUsageGranted = usageGranted
     }
 
     if (showRebootDialog) {
@@ -540,7 +607,7 @@ private fun A55OptiApp(
                         .background(palette.ctaBg)
                         .clickable {
                             showMaintenanceDialog = false
-                            startFlow(OptimizationMode.UPDATE_MAINTENANCE, includeBgDexopt)
+                            runOptimizeOnly(OptimizationMode.UPDATE_MAINTENANCE, includeBgDexopt)
                         }
                         .padding(horizontal = 20.dp, vertical = 10.dp)
                 ) {
@@ -588,6 +655,7 @@ private fun A55OptiApp(
                     autoBlockerState = autoBlockerState,
                     canToggleWirelessAdb = canToggleWirelessAdb,
                     isBusy = isBusy,
+                    scanPhase = scanPhase,
                     progress = progress,
                     lastSummary = lastSummary,
                     statusNote = statusNote,
@@ -597,7 +665,8 @@ private fun A55OptiApp(
                     onOpenUsageAccess = onOpenUsageAccess,
                     onRequestShizuku = onRequestShizuku,
                     onPrepareWirelessShizuku = onPrepareWirelessShizuku,
-                    onSmartOptimize = { startFlow(OptimizationMode.SELECTIVE_FAST, false) },
+                    onOptimizeCandidates = { runOptimizeOnly(OptimizationMode.SELECTIVE_FAST, false) },
+                    onRescan = { runScanOnly() },
                     onOpenMaintenance = { showMaintenanceDialog = true },
                     onOpenRebootDialog = { showRebootDialog = true },
                     onOpenAllApps = { activeTab = AppTab.APPS }
@@ -653,6 +722,7 @@ private fun OptimizeScreen(
     autoBlockerState: AutoBlockerState,
     canToggleWirelessAdb: Boolean,
     isBusy: Boolean,
+    scanPhase: ScanPhase?,
     progress: OptimizationProgress?,
     lastSummary: OptimizationSummary?,
     statusNote: String?,
@@ -662,25 +732,31 @@ private fun OptimizeScreen(
     onOpenUsageAccess: () -> Unit,
     onRequestShizuku: () -> Unit,
     onPrepareWirelessShizuku: () -> Unit,
-    onSmartOptimize: () -> Unit,
+    onOptimizeCandidates: () -> Unit,
+    onRescan: () -> Unit,
     onOpenMaintenance: () -> Unit,
     onOpenRebootDialog: () -> Unit,
     onOpenAllApps: () -> Unit
 ) {
     val palette = LocalOptiPalette.current
+    val isNormalOnly = report?.meta?.accessMode == AccessMode.NORMAL_ONLY
 
     val ringFraction = when {
         progress != null && progress.totalCount > 0 ->
             (progress.currentIndex.toFloat() / progress.totalCount.toFloat()).coerceIn(0.06f, 1f)
-        isBusy -> 0.32f
+        scanPhase != null -> scanPhase.fraction
+        isBusy -> 0.35f
+        isNormalOnly -> 0.42f
         report != null && report.isHealthyNoOp -> 1f
-        report != null -> 0.74f
+        report != null && report.candidateCount > 0 -> 0.78f
+        report != null -> 0.50f
         else -> 0.08f
     }
     val ringColor = when {
-        autoBlockerState == AutoBlockerState.ENABLED -> palette.amber
-        progress != null || isBusy -> palette.blue
+        progress != null || scanPhase != null || isBusy -> palette.blue
+        isNormalOnly -> palette.blue
         report?.isHealthyNoOp == true -> palette.green
+        autoBlockerState == AutoBlockerState.ENABLED -> palette.amber
         report != null && report.candidateCount > 0 -> palette.amber
         else -> palette.blue
     }
@@ -840,12 +916,19 @@ private fun OptimizeScreen(
                                 val bigText = when {
                                     isBusy -> AppLocale.t(isTr, "Taranıyor", "Scanning")
                                     report == null -> AppLocale.t(isTr, "Hazır", "Ready")
+                                    isNormalOnly -> AppLocale.t(isTr, "Kısıtlı", "Limited")
                                     report.isHealthyNoOp -> AppLocale.t(isTr, "Temiz", "Clean")
                                     else -> AppLocale.t(isTr, "${report.candidateCount} Aday", "${report.candidateCount} Left")
                                 }
                                 val subText = when {
+                                    scanPhase != null -> scanPhase.label(isTr)
                                     isBusy -> AppLocale.t(isTr, "ART durumu okunuyor", "Reading ART status")
-                                    report == null -> AppLocale.t(isTr, "Tek dokunuşla analiz", "One-tap analysis")
+                                    report == null -> AppLocale.t(isTr, "Açılışta otomatik taranır", "Auto-scans on launch")
+                                    isNormalOnly -> AppLocale.t(
+                                        isTr,
+                                        "${report.totalPackages} paket\nShizuku gerekli",
+                                        "${report.totalPackages} packages\nShizuku needed"
+                                    )
                                     report.isHealthyNoOp -> AppLocale.t(
                                         isTr,
                                         "${report.speedProfileTotal} derli\n0 aday",
@@ -862,7 +945,8 @@ private fun OptimizeScreen(
                                     text = subText,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.inkSecondary,
-                                    textAlign = TextAlign.Center
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 24.dp)
                                 )
                             }
                         }
@@ -892,14 +976,14 @@ private fun OptimizeScreen(
                     ) {
                         HeroMetricCell(
                             label = AppLocale.t(isTr, "Derli", "Compiled"),
-                            value = report?.speedProfileTotal?.toString() ?: "--",
+                            value = if (report == null || isNormalOnly) "--" else report.speedProfileTotal.toString(),
                             modifier = Modifier.weight(1f)
                         )
                         Box(Modifier.width(0.75.dp).height(26.dp).background(palette.hairline))
                         HeroMetricCell(
                             label = AppLocale.t(isTr, "Aday", "Candidates"),
-                            value = report?.candidateCount?.toString() ?: "--",
-                            valueColor = if ((report?.candidateCount ?: 0) > 0) palette.amber else palette.ink,
+                            value = if (report == null || isNormalOnly) "--" else report.candidateCount.toString(),
+                            valueColor = if (!isNormalOnly && (report?.candidateCount ?: 0) > 0) palette.amber else palette.ink,
                             modifier = Modifier.weight(1f)
                         )
                         Box(Modifier.width(0.75.dp).height(26.dp).background(palette.hairline))
@@ -915,15 +999,47 @@ private fun OptimizeScreen(
 
         // Primary CTA + 2-column secondary actions
         item {
+            val (ctaText, ctaEnabled, ctaAction) = when {
+                isBusy && progress != null -> Triple(
+                    AppLocale.t(isTr, "Optimize ediliyor...", "Optimizing..."),
+                    false,
+                    {}
+                )
+                isBusy -> Triple(
+                    AppLocale.t(isTr, "Taranıyor...", "Scanning..."),
+                    false,
+                    {}
+                )
+                shizukuStatus is ShizukuStatus.PermissionRequired -> Triple(
+                    AppLocale.t(isTr, "Shizuku İzni Ver", "Allow Shizuku"),
+                    true,
+                    onRequestShizuku
+                )
+                shizukuStatus != ShizukuStatus.Ready -> Triple(
+                    AppLocale.t(isTr, "Shizuku'yu Başlat", "Start Shizuku"),
+                    true,
+                    onPrepareWirelessShizuku
+                )
+                (report?.candidateCount ?: 0) > 0 && !isNormalOnly -> Triple(
+                    AppLocale.t(
+                        isTr,
+                        "${report!!.candidateCount} Uygulamayı Optimize Et",
+                        "Optimize ${report!!.candidateCount} Apps"
+                    ),
+                    true,
+                    onOptimizeCandidates
+                )
+                else -> Triple(
+                    AppLocale.t(isTr, "Yeniden Tara", "Rescan Now"),
+                    true,
+                    onRescan
+                )
+            }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OptiPrimaryButton(
-                    text = if (isBusy) {
-                        AppLocale.t(isTr, "İşlem sürüyor...", "Running...")
-                    } else {
-                        AppLocale.t(isTr, "Akıllı Tara ve Optimize Et", "Smart Scan & Optimize")
-                    },
-                    onClick = onSmartOptimize,
-                    enabled = !isBusy,
+                    text = ctaText,
+                    onClick = ctaAction,
+                    enabled = ctaEnabled,
                     leadingIcon = OptiIcons.Bolt
                 )
                 Row(

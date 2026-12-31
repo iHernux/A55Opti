@@ -59,6 +59,14 @@ data class StoredMeasurement(
     val reasons: String
 )
 
+enum class ScanPhase(val fraction: Float, val labelTr: String, val labelEn: String) {
+    PACKAGES(0.28f, "Paketler ve kullanım okunuyor...", "Reading packages & usage..."),
+    SHIZUKU_ART(0.64f, "ART (dexopt) ve donanım okunuyor...", "Reading ART (dexopt) & hardware..."),
+    ANALYZE_SAVE(0.90f, "Kararlar hesaplanıyor...", "Evaluating & saving...");
+
+    fun label(isTr: Boolean): String = if (isTr) labelTr else labelEn
+}
+
 class A55OptiRepository(private val context: Context) {
     private val dbHelper = A55OptiDatabase(context.applicationContext)
     private val collector = NormalPackageCollector(context.applicationContext)
@@ -74,16 +82,23 @@ class A55OptiRepository(private val context: Context) {
         if (it.exists()) it.length() else 0L
     }
 
-    suspend fun runReadOnlyScan(): AnalysisReport = withContext(Dispatchers.IO) {
+    suspend fun runReadOnlyScan(onPhase: (ScanPhase) -> Unit = {}): AnalysisReport = withContext(Dispatchers.IO) {
         val startedAtMs = System.currentTimeMillis()
         val shizukuReady = shizukuBridge.getStatus() == ShizukuStatus.Ready
+        onPhase(ScanPhase.PACKAGES)
         val (normal, shizukuDump) = coroutineScope {
             val normalDef = async { collector.collect(startedAtMs) }
             val shizukuDef = async {
-                if (shizukuReady) shizukuBridge.fetchReadOnlyDump() else null
+                if (shizukuReady) {
+                    onPhase(ScanPhase.SHIZUKU_ART)
+                    shizukuBridge.fetchReadOnlyDump()
+                } else {
+                    null
+                }
             }
             normalDef.await() to shizukuDef.await()
         }
+        onPhase(ScanPhase.ANALYZE_SAVE)
 
         val accessMode = if (shizukuDump != null) AccessMode.SHIZUKU_READ_ONLY else AccessMode.NORMAL_ONLY
         val artRecords = if (shizukuDump != null) DexoptParser.parse(shizukuDump.dexoptRaw) else emptyMap()
@@ -224,7 +239,7 @@ class A55OptiRepository(private val context: Context) {
                 speedTotal = decisions.count { it.artStatus == ArtFilter.SPEED },
                 missingArtTotal = decisions.count { it.artStatus == ArtFilter.MISSING },
                 candidateCount = candidateCount,
-                isHealthyNoOp = candidateCount == 0,
+                isHealthyNoOp = (meta.accessMode == AccessMode.SHIZUKU_READ_ONLY && candidateCount == 0),
                 sharedUidGroups = sharedGroups,
                 decisions = decisions
             )
