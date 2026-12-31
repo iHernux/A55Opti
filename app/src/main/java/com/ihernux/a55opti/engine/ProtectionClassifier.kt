@@ -100,6 +100,7 @@ class ProtectionClassifier(
     }
 
     private fun isCarrierOrTelephony(lowerName: String, pkg: RawPackageInfo): Boolean {
+        if (lowerName == "com.vodafone.selfservis") return true
         if (carrierKeywords.any { lowerName.contains(it) }) return true
         if ((pkg.isSystem || pkg.isUpdatedSystem) && (
                 lowerName.contains(".ims") ||

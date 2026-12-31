@@ -54,15 +54,18 @@ object OptimizationEngine {
     fun validatePackageName(packageName: String): Boolean =
         packageName.isNotEmpty() && packageName.length <= 255 && VALID_PACKAGE_RE.matches(packageName)
 
+    fun canVerifyResult(output: String, after: ArtFilter): Boolean =
+        output.lineSequence().any { it.trim() == "Success" } &&
+            after in setOf(ArtFilter.VERIFY, ArtFilter.SPEED_PROFILE)
+
     fun isThermalSafe(
         thermalStatus: Int?,
         batteryTempC: Double?,
         maxThermalStatus: Int = 4,
         maxBatteryTempC: Double = 40.0
     ): Boolean {
-        if (thermalStatus != null && thermalStatus >= maxThermalStatus) return false
-        if (batteryTempC != null && batteryTempC >= maxBatteryTempC) return false
-        return true
+        return thermalStatus != null && thermalStatus in 0 until maxThermalStatus &&
+            batteryTempC != null && batteryTempC.isFinite() && batteryTempC in -20.0..<maxBatteryTempC
     }
 
     /**

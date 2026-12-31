@@ -32,7 +32,7 @@ class ShizukuReadOnlyBridge(private val context: Context) {
             .daemon(false)
             .processNameSuffix("opti_shell")
             .debuggable(false)
-            .version(4)
+            .version(5)
     }
 
     fun getStatus(): ShizukuStatus {
@@ -81,7 +81,9 @@ class ShizukuReadOnlyBridge(private val context: Context) {
             Shizuku.bindUserService(serviceArgs, connection)
             val svc = withTimeoutOrNull(5_000L) { binderDeferred.await() } ?: return null
             block(svc)
-        } catch (_: Throwable) {
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
             null
         } finally {
             try {

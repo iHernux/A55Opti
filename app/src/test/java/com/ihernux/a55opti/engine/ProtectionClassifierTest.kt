@@ -6,6 +6,11 @@ import org.junit.Test
 
 class ProtectionClassifierTest {
     private val classifier = ProtectionClassifier()
+    @Test
+    fun carrierBoundVodafoneIsProtected() {
+        assertTrue(ProtectionReason.CARRIER_OR_TELEPHONY in
+            classifier.classify(basePkg("com.vodafone.selfservis"), 1))
+    }
 
     private fun basePkg(
         name: String,

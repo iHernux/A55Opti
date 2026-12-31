@@ -102,6 +102,12 @@ class A55OptiRepository(private val context: Context) {
 
         val accessMode = if (shizukuDump != null) AccessMode.SHIZUKU_READ_ONLY else AccessMode.NORMAL_ONLY
         val artRecords = if (shizukuDump != null) DexoptParser.parse(shizukuDump.dexoptRaw) else emptyMap()
+        if (shizukuReady && (shizukuDump == null || normal.packages.any { it.packageName !in artRecords } || normal.packages.none {
+                artRecords[it.packageName]?.entries?.isNotEmpty() == true
+            })) {
+            error(AppLocale.t("ART taraması eksik. Shizuku bağlantısını kontrol edip yeniden tara.",
+                "Incomplete ART scan. Check Shizuku and scan again."))
+        }
         val thermalStatus = shizukuDump?.let { ShizukuReadOnlyBridge.parseThermalStatus(it.thermalRaw) }
         val systemUiGfx = shizukuDump?.let { SystemUiGfxParser.parse(it.systemUiGfxRaw) }
         val localHw = collector.collectLocalHardwareHealth()
@@ -173,6 +179,7 @@ class A55OptiRepository(private val context: Context) {
 
         persistSnapshot(db, report, usageSummaries)
         pruneOldSnapshots(db)
+        android.util.Log.i("A55OptiScan", "packages=${report.totalPackages} missing=${report.missingArtTotal} verify=${report.verifyTotal} candidates=${report.candidateCount} mode=$accessMode")
         report
     }
 
@@ -239,7 +246,7 @@ class A55OptiRepository(private val context: Context) {
                 speedTotal = decisions.count { it.artStatus == ArtFilter.SPEED },
                 missingArtTotal = decisions.count { it.artStatus == ArtFilter.MISSING },
                 candidateCount = candidateCount,
-                isHealthyNoOp = (meta.accessMode == AccessMode.SHIZUKU_READ_ONLY && candidateCount == 0),
+                isHealthyNoOp = (meta.accessMode == AccessMode.SHIZUKU_READ_ONLY && meta.usageAccessGranted && candidateCount == 0),
                 sharedUidGroups = sharedGroups,
                 decisions = decisions
             )
@@ -329,11 +336,13 @@ class A55OptiRepository(private val context: Context) {
         val startedAll = System.currentTimeMillis()
         val targets = OptimizationEngine.selectTargets(report, mode)
         val versionByPkg = collector.collect(startedAll).packages.associateBy { it.packageName }
+        val uidCounts = versionByPkg.values.groupingBy { it.uid }.eachCount()
+        val classifier = com.ihernux.a55opti.engine.ProtectionClassifier()
         val completed = mutableListOf<PackageOptItemResult>()
         var stoppedByThermal = false
         var bgRan = false
 
-        shizukuBridge.withService { svc ->
+        val connected = shizukuBridge.withService { svc ->
             for ((idx, target) in targets.withIndex()) {
                 val thermal = ShizukuReadOnlyBridge.parseThermalStatus(svc.dumpThermalStatus().orEmpty())
                 val tempC = collector.readBatteryTemperatureC()
@@ -361,29 +370,38 @@ class A55OptiRepository(private val context: Context) {
                         outcome = PackageOptOutcome.SKIPPED_THERMAL,
                         durationMs = 0L,
                         detail = AppLocale.t(
-                            "Isı güvenlik sınırı aşıldı (termal=${thermal ?: "-"}, pil=${tempC ?: "-"} C).",
-                            "Thermal safety limit reached (thermal=${thermal ?: "-"}, battery=${tempC ?: "-"} C)."
+                            "Sıcaklık yüksek veya ölçüm eksik (termal=${thermal ?: "-"}, pil=${tempC ?: "-"} C).",
+                            "High temperature or missing reading (thermal=${thermal ?: "-"}, battery=${tempC ?: "-"} C)."
                         )
                     )
                     break
                 }
 
+                val pkg = versionByPkg[target.packageName]
+                val before = DexoptParser.parse(svc.dumpSinglePackageDexopt(target.packageName).orEmpty())[target.packageName]?.basePrimaryStatus
+                if (pkg == null || pkg.uid != target.uid || pkg.lastUpdateTimeMs > report.meta.timestampMs ||
+                    classifier.classify(pkg, uidCounts.getValue(pkg.uid)).isNotEmpty() || before != ArtFilter.VERIFY) {
+                    completed += PackageOptItemResult(target.packageName, target.label, target.artStatus,
+                        before ?: ArtFilter.MISSING, PackageOptOutcome.FAILED, 0L,
+                        AppLocale.t("Durum değişti veya okunamadı. Yeniden tara.", "State changed or unavailable. Rescan."))
+                    continue
+                }
                 val t0 = System.currentTimeMillis()
                 val compileOut = svc.compilePackageSpeedProfile(target.packageName).orEmpty()
                 val afterRaw = svc.dumpSinglePackageDexopt(target.packageName).orEmpty()
                 val afterStatus = DexoptParser.parse(afterRaw)[target.packageName]?.basePrimaryStatus
-                    ?: target.artStatus
+                    ?: ArtFilter.MISSING
                 val dur = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
 
                 val item = when {
-                    compileOut.startsWith("ERR:") -> PackageOptItemResult(
+                    !OptimizationEngine.canVerifyResult(compileOut, afterStatus) -> PackageOptItemResult(
                         packageName = target.packageName,
                         label = target.label,
                         beforeStatus = target.artStatus,
                         afterStatus = afterStatus,
                         outcome = PackageOptOutcome.FAILED,
                         durationMs = dur,
-                        detail = compileOut.take(120)
+                        detail = compileOut.take(120) + " (ART: ${afterStatus.raw})"
                     )
                     afterStatus != target.artStatus && afterStatus == ArtFilter.SPEED_PROFILE -> PackageOptItemResult(
                         packageName = target.packageName,
@@ -421,6 +439,7 @@ class A55OptiRepository(private val context: Context) {
                     }
                 }
                 completed += item
+                if (compileOut.startsWith("ERR:TIMEOUT")) break
                 onProgress(
                     OptimizationProgress(
                         mode = mode,
@@ -435,7 +454,7 @@ class A55OptiRepository(private val context: Context) {
                 )
             }
 
-            if (runBgDexopt && !stoppedByThermal) {
+            if (runBgDexopt && !stoppedByThermal && completed.none { it.outcome == PackageOptOutcome.FAILED }) {
                 val thermalBeforeBg = ShizukuReadOnlyBridge.parseThermalStatus(svc.dumpThermalStatus().orEmpty())
                 val tempBeforeBg = collector.readBatteryTemperatureC()
                 if (OptimizationEngine.isThermalSafe(thermalBeforeBg, tempBeforeBg)) {
@@ -445,6 +464,10 @@ class A55OptiRepository(private val context: Context) {
                     stoppedByThermal = true
                 }
             }
+            true
+        }
+        check(connected == true) {
+            AppLocale.t("Shizuku işlemi kesildi. Yeniden tara.", "Shizuku operation interrupted. Rescan.")
         }
 
         OptimizationSummary(

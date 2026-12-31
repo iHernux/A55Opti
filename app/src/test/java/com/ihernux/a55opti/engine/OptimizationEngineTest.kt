@@ -76,7 +76,11 @@ class OptimizationEngineTest {
         assertTrue(OptimizationEngine.isThermalSafe(3, 39.9))
         assertFalse(OptimizationEngine.isThermalSafe(4, 32.0))
         assertFalse(OptimizationEngine.isThermalSafe(0, 40.0))
-        assertTrue(OptimizationEngine.isThermalSafe(null, null))
+        assertFalse(OptimizationEngine.isThermalSafe(null, null))
+        assertFalse(OptimizationEngine.isThermalSafe(null, 32.0))
+        assertFalse(OptimizationEngine.isThermalSafe(0, null))
+        assertFalse(OptimizationEngine.isThermalSafe(-1, 32.0))
+        assertFalse(OptimizationEngine.isThermalSafe(0, Double.NaN))
     }
 
     @Test

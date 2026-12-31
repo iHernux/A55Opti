@@ -66,6 +66,21 @@ class DecisionEngineTest {
     }
 
     @Test
+    fun missingUsagePermissionDoesNotMeanHealthy() {
+        val pkg = normalPkg("org.example.reader")
+        val art = PackageArtRecord(pkg.packageName, ArtFilter.VERIFY, "vdex", false, emptyList())
+        val report = engine.analyze(
+            meta = meta(AccessMode.SHIZUKU_READ_ONLY, usageGranted = false),
+            packages = listOf(pkg),
+            artRecords = mapOf(pkg.packageName to art),
+            usageSummaries = emptyMap(),
+            cooldowns = emptyMap()
+        )
+        assertFalse(report.isHealthyNoOp)
+        assertEquals(DecisionOutcome.DO_NOTHING_UNCERTAIN, report.decisions.single().outcome)
+    }
+
+    @Test
     fun eligibleThirdPartyVerifyBecomesCandidate() {
         val pkg = normalPkg("org.example.reader")
         val art = PackageArtRecord(pkg.packageName, ArtFilter.VERIFY, "vdex", false, emptyList())

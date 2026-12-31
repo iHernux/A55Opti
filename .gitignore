@@ -8,3 +8,4 @@ app/build/
 *.keystore
 *.csv
 .codegraph/
+.kotlin/

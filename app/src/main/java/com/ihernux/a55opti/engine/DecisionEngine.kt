@@ -116,7 +116,7 @@ class DecisionEngine(
             speedTotal = decisions.count { it.artStatus == ArtFilter.SPEED },
             missingArtTotal = decisions.count { it.artStatus == ArtFilter.MISSING },
             candidateCount = candidateCount,
-            isHealthyNoOp = shizukuAvailable && candidateCount == 0,
+            isHealthyNoOp = shizukuAvailable && meta.usageAccessGranted && candidateCount == 0,
             sharedUidGroups = sharedUidGroups,
             decisions = decisions.sortedWith(
                 compareBy<DecisionRecord> { outcomeSortRank(it.outcome) }
