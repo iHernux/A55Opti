@@ -173,7 +173,7 @@ class DecisionEngine(
                 DecisionOutcome.DO_NOTHING_UNCERTAIN,
                 0.0,
                 AppLocale.t(
-                    "Birincil ART derleme durumu okunamadı (${artStatus.raw}).",
+                    "Birincil ART derleme durumu bilinmiyor (${artStatus.raw}).",
                     "Primary ART compile state could not be read (${artStatus.raw})."
                 )
             )

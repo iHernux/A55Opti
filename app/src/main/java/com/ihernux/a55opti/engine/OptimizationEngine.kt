@@ -57,6 +57,9 @@ object OptimizationEngine {
     fun validatePackageName(packageName: String): Boolean =
         packageName != "com.ihernux.a55opti" && packageName.isNotEmpty() && packageName.length <= 255 && VALID_PACKAGE_RE.matches(packageName)
 
+    fun jobFinished(output: String) = !output.startsWith("ERR:") &&
+        output.lineSequence().any { it.trim() == "Job finished." }
+
     fun canVerifyResult(output: String, after: ArtFilter): Boolean =
         output.lineSequence().any { it.trim() == "Success" } &&
             after in setOf(ArtFilter.VERIFY, ArtFilter.SPEED_PROFILE)

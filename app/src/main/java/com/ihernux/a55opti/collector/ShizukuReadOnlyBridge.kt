@@ -83,6 +83,8 @@ class ShizukuReadOnlyBridge(private val context: Context) {
             block(svc)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
+        } catch (e: IllegalStateException) {
+            throw e
         } catch (_: Exception) {
             null
         } finally {

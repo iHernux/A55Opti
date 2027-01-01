@@ -87,6 +87,7 @@ class A55OptiRepository(private val context: Context) {
     }
 
     suspend fun runReadOnlyScan(onPhase: (ScanPhase) -> Unit = {}): AnalysisReport = withContext(Dispatchers.IO) {
+        scannedBuilds = null
         val startedAtMs = System.currentTimeMillis()
         val shizukuReady = shizukuBridge.getStatus() == ShizukuStatus.Ready
         onPhase(ScanPhase.PACKAGES)
@@ -111,7 +112,7 @@ class A55OptiRepository(private val context: Context) {
 
         val accessMode = if (shizukuDump != null) AccessMode.SHIZUKU_READ_ONLY else AccessMode.NORMAL_ONLY
         val artRecords = if (shizukuDump != null) DexoptParser.parse(shizukuDump.dexoptRaw) else emptyMap()
-        if (shizukuReady && (shizukuDump == null || normal.packages.any { it.packageName !in artRecords } || normal.packages.none {
+        if (shizukuReady && (shizukuDump == null || normal.packages.none {
                 artRecords[it.packageName]?.entries?.isNotEmpty() == true
             })) {
             error(AppLocale.t("ART taraması eksik. Shizuku bağlantısını kontrol edip yeniden tara.",
@@ -193,6 +194,7 @@ class A55OptiRepository(private val context: Context) {
 
         persistSnapshot(db, report, usageSummaries)
         pruneOldSnapshots(db)
+        scannedBuilds = startedAtMs to normal.packages.associateBy { it.packageName }
         android.util.Log.i("A55OptiScan", "packages=${report.totalPackages} missing=${report.missingArtTotal} verify=${report.verifyTotal} candidates=${report.candidateCount} mode=$accessMode")
         report
     }
@@ -341,6 +343,8 @@ class A55OptiRepository(private val context: Context) {
         result
     }
 
+    @Volatile private var scannedBuilds: Pair<Long, Map<String, com.ihernux.a55opti.engine.RawPackageInfo>>? = null
+
     suspend fun runControlledOptimization(
         report: AnalysisReport,
         mode: OptimizationMode,
@@ -349,7 +353,10 @@ class A55OptiRepository(private val context: Context) {
     ): OptimizationSummary = withContext(Dispatchers.IO) {
         val startedAll = System.currentTimeMillis()
         val targets = OptimizationEngine.selectTargets(report, mode)
-        val versionByPkg = collector.collect(startedAll).packages.associateBy { it.packageName }
+        val versionByPkg = checkNotNull(scannedBuilds?.takeIf { it.first == report.meta.timestampMs }?.second) {
+            "Önce yeniden tara."
+        }
+        scannedBuilds = null
         val uidCounts = versionByPkg.values.groupingBy { it.uid }.eachCount()
         val classifier = com.ihernux.a55opti.engine.ProtectionClassifier()
         val completed = mutableListOf<PackageOptItemResult>()
@@ -396,7 +403,7 @@ class A55OptiRepository(private val context: Context) {
                 val before = prior?.basePrimaryStatus
                 val refresh = isInstallProfile(target.artStatus, target.artReason)
                 if (pkg == null || pkg.uid != target.uid || pkg.lastUpdateTimeMs > report.meta.timestampMs ||
-                    classifier.classify(pkg, uidCounts.getValue(pkg.uid)).isNotEmpty() || before != target.artStatus || prior.basePrimaryReason != target.artReason ||
+                    classifier.classify(pkg, uidCounts.getValue(pkg.uid)).isNotEmpty() || before != target.artStatus || prior?.basePrimaryReason != target.artReason || !collector.unchangedAndSafe(pkg) ||
                     (!refresh && before != ArtFilter.VERIFY)) {
                     completed += PackageOptItemResult(target.packageName, target.label, target.artStatus,
                         before ?: ArtFilter.MISSING, PackageOptOutcome.FAILED, 0L,
@@ -479,7 +486,7 @@ class A55OptiRepository(private val context: Context) {
                     onProgress(OptimizationProgress(mode, targets.size, targets.size, null, null,
                         tempBeforeBg, thermalBeforeBg, completed.toList()))
                     val out = svc.runBackgroundDexoptJob().orEmpty()
-                    bgRan = !out.startsWith("ERR:")
+                    bgRan = OptimizationEngine.jobFinished(out)
                 } else {
                     stoppedByThermal = true
                 }

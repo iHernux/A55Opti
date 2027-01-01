@@ -385,7 +385,6 @@ private fun A55OptiApp(
                     )
                 }
             } catch (e: Throwable) {
-                report = null
                 statusNote = "${AppLocale.t(isTr, "Hata", "Error")}: ${e.message ?: e.javaClass.simpleName}"
             } finally {
                 scanPhase = null
@@ -428,7 +427,7 @@ private fun A55OptiApp(
                         "${summary.verifiedCompiled} compiled · ${summary.noTransitionCount} unchanged · $failures failed")
                     val reason = when {
                         summary.stoppedByThermal -> AppLocale.t(isTr, "Isı yüksek veya ölçüm eksik. ", "High or missing temperature. ")
-                        runBgDexopt && !summary.bgDexoptRan -> AppLocale.t(isTr, "Android bakımı doğrulanamadı. ", "Android maintenance unconfirmed. ")
+                        runBgDexopt && !summary.bgDexoptRan -> AppLocale.t(isTr, "Android bakımı tamamlanmadı. ", "Android maintenance unconfirmed. ")
                         summary.bgDexoptRan -> AppLocale.t(isTr, "Android bakımı tamamlandı. ", "Android maintenance finished. ")
                         else -> ""
                     }
@@ -463,7 +462,6 @@ private fun A55OptiApp(
                     }
                 }
             } catch (e: Throwable) {
-                report = null
                 statusNote = "${AppLocale.t(isTr, "Hata", "Error")}: ${e.message ?: e.javaClass.simpleName}"
             } finally {
                 scanPhase = null

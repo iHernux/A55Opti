@@ -56,3 +56,8 @@ The release APK is written to `app/build/outputs/apk/release/app-release.apk`.
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE).
+
+## 2 · Scan and signing safeguards
+Missing individual ART records stay unknown. A failed protection query stops work. Compile requires a fresh scan and checks the live UID, version and update time. Only a literal Job finished. line confirms background completion.
+
+Set A55_RELEASE_STORE_FILE (absolute path outside Git), A55_RELEASE_STORE_PASSWORD, A55_RELEASE_KEY_ALIAS and A55_RELEASE_KEY_PASSWORD via environment or private ~/.gradle/gradle.properties. Keep the key backed up. Previously debug-signed installs cannot be upgraded in place with a different key.

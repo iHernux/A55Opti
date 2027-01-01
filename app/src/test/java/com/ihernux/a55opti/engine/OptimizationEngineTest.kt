@@ -6,6 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OptimizationEngineTest {
+    @Test fun jobNeedsCompletionMarker() {
+        check(!OptimizationEngine.jobFinished("Job cancelled."))
+        check(!OptimizationEngine.jobFinished(""))
+        check(OptimizationEngine.jobFinished("Job finished."))
+    }
+
 
     private fun decision(
         pkg: String,

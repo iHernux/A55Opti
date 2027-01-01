@@ -128,20 +128,32 @@ class NormalPackageCollector(private val context: Context) {
         )
     }
 
+    fun unchangedAndSafe(pkg: RawPackageInfo): Boolean {
+        val name = pkg.packageName
+        val pm = context.packageManager
+        if (name in collectKeyboardPackages() || name in collectAccessibilityPackages() ||
+            name in collectActiveInstallPackages() || name in collectHomeLauncherPackages(pm) ||
+            pm.getPackagesForUid(pkg.uid)?.singleOrNull() != name) return false
+        val live = try { pm.getPackageInfo(name, 0) }
+            catch (_: PackageManager.NameNotFoundException) { return false }
+        return live.longVersionCode == pkg.versionCode && live.lastUpdateTime == pkg.lastUpdateTimeMs &&
+            live.applicationInfo?.uid == pkg.uid && live.applicationInfo?.enabled == true
+    }
+
     private fun collectKeyboardPackages(): Set<String> = try {
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.enabledInputMethodList.map { it.packageName }.toSet()
-    } catch (_: Throwable) {
-        emptySet()
+    } catch (e: Exception) {
+        throw IllegalStateException("Paket koruması okunamadı (Keyboard). İşlem durdu.", e)
     }
 
     private fun collectAccessibilityPackages(): Set<String> = try {
         val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
         am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-            .mapNotNull { it.resolveInfo?.serviceInfo?.packageName }
+            .map { checkNotNull(it.resolveInfo?.serviceInfo?.packageName) }
             .toSet()
-    } catch (_: Throwable) {
-        emptySet()
+    } catch (e: Exception) {
+        throw IllegalStateException("Paket koruması okunamadı (Accessibility). İşlem durdu.", e)
     }
 
     private fun collectWidgetPackages(): Set<String> = try {
@@ -155,10 +167,10 @@ class NormalPackageCollector(private val context: Context) {
         val installer = context.packageManager.packageInstaller
         installer.allSessions
             .filter { it.isActive }
-            .mapNotNull { it.appPackageName }
+            .map { checkNotNull(it.appPackageName) }
             .toSet()
-    } catch (_: Throwable) {
-        emptySet()
+    } catch (e: Exception) {
+        throw IllegalStateException("Paket koruması okunamadı (ActiveInstall). İşlem durdu.", e)
     }
 
     private fun collectHomeLauncherPackages(pm: PackageManager): Set<String> = try {
@@ -166,8 +178,8 @@ class NormalPackageCollector(private val context: Context) {
         pm.queryIntentActivities(intent, 0)
             .mapNotNull { it.activityInfo?.packageName }
             .toSet()
-    } catch (_: Throwable) {
-        emptySet()
+    } catch (e: Exception) {
+        throw IllegalStateException("Paket koruması okunamadı (HomeLauncher). İşlem durdu.", e)
     }
 
     private fun collectUsage(nowMs: Long): Triple<List<DailyUsageEntry>, Map<String, Long>, Int> {
