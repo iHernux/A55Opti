@@ -17,7 +17,6 @@ import com.ihernux.a55opti.engine.CooldownReason
 import com.ihernux.a55opti.engine.DecisionEngine
 import com.ihernux.a55opti.engine.DecisionOutcome
 import com.ihernux.a55opti.engine.DecisionRecord
-import com.ihernux.a55opti.engine.DailyUsageEntry
 import com.ihernux.a55opti.engine.DexoptParser
 import com.ihernux.a55opti.engine.EmaUsageLearner
 import com.ihernux.a55opti.engine.EngineThresholds
@@ -90,14 +89,16 @@ class A55OptiRepository(private val context: Context) {
     suspend fun runReadOnlyScan(onPhase: (ScanPhase) -> Unit = {}): AnalysisReport = withContext(Dispatchers.IO) {
         scannedBuilds = null
         val startedAtMs = System.currentTimeMillis()
+        val db = dbHelper.writableDatabase
         val shizukuReady = shizukuBridge.getStatus() == ShizukuStatus.Ready
+        val exclusions = TestWindows.read(db, startedAtMs)
         val previous = if (shizukuReady) updates.load() else null
         val stamp = if (shizukuReady) updates.current() else null
         val lookback = if (stamp != null) previous?.window(stamp, startedAtMs)?.days ?: 14 else 14
         onPhase(ScanPhase.PACKAGES)
         val (normal, shizukuDump) = coroutineScope {
             val normalDef = async {
-                collector.collect(startedAtMs, lookback) { done, total ->
+                collector.collect(startedAtMs, lookback, exclusions) { done, total ->
                     onPhase(ScanPhase("$done / $total paket okundu", "$done / $total packages read", WorkProgress(done, total)))
                 }
             }
@@ -148,21 +149,17 @@ class A55OptiRepository(private val context: Context) {
             else -> AppLocale.t("Termal durum normal ($thermalStatus).", "Thermal status normal ($thermalStatus).")
         }
 
-        val db = dbHelper.writableDatabase
-        // Gunluk kullanim defterini idempotent guncelle.
-        mergeDailyLedger(db, normal.dailyEntries)
 
         val todayEpochDay = Instant.ofEpochMilli(startedAtMs).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
         val update = if (stamp != null && shizukuDump != null && normal.usageAccessGranted)
             com.ihernux.a55opti.engine.UpdateScan.compare(previous, stamp, startedAtMs, normal.packages, artRecords)
         else null
         val recovery = mutableMapOf<String, Int>()
-        val allLedger = loadLedgerWindow(db, todayEpochDay - lookback).groupBy { it.packageName }
+        val usage = if (normal.usageAccessGranted) UsageLedger.merge(db, normal, todayEpochDay, lookback) else normal.usage
+        val allLedger = usage.entries.groupBy { it.packageName }
         val policy = thresholds
         val usageSummaries = normal.packages.associate { pkg ->
-            val changeDay = Instant.ofEpochMilli(maxOf(pkg.lastUpdateTimeMs, pkg.firstInstallTimeMs))
-                .atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
-            val entries = allLedger[pkg.packageName].orEmpty().filter { it.epochDay > changeDay }
+            val entries = allLedger[pkg.packageName].orEmpty()
             if (update != null && pkg.packageName in update.affected &&
                 update.hasRecentUse(entries, todayEpochDay)) recovery[pkg.packageName] = lookback
             pkg.packageName to EmaUsageLearner.summarizeWindow(
@@ -170,8 +167,8 @@ class A55OptiRepository(private val context: Context) {
                 ledgerEntries = entries.filter { it.epochDay > todayEpochDay - 14L },
                 todayEpochDay = todayEpochDay,
                 windowDays = 14,
-                observedLaunchDays = normal.observedLaunchDays,
-                lastTimeUsedMs = normal.lastUsedByPackage[pkg.packageName] ?: 0L,
+                observedLaunchDays = usage.observedDays,
+                lastTimeUsedMs = usage.lastUse[pkg.packageName] ?: 0L,
                 backgroundWarning = false,
                 alpha = policy.emaAlpha
             )
@@ -390,7 +387,7 @@ class A55OptiRepository(private val context: Context) {
     }
 
     suspend fun measure(report: AnalysisReport, name: String) = withContext(Dispatchers.IO) {
-        check(OptimizationEngine.selectTargets(report).any { it.packageName == name })
+        check(OptimizationEngine.measurementTargets(report).any { it.packageName == name })
         val pkg = checkNotNull(scannedBuilds?.takeIf { it.first == report.meta.timestampMs }?.second?.get(name)) {
             "Önce yeniden tara."
         }
@@ -398,11 +395,18 @@ class A55OptiRepository(private val context: Context) {
         val guard = compileGuard(pkg)
         check(collector.hasUsageAccess()) { "Kullanım erişimi gerekli." }
         scannedBuilds = null
-        val raw = checkNotNull(shizukuBridge.withService { svc ->
-            svc.measureAba(name, guard)
-        }) { "Shizuku bağlantısı kesildi." }
+        val db = dbHelper.writableDatabase
+        val started = System.currentTimeMillis()
+        val window = TestWindows.begin(db, name, started)
+        val raw = try {
+            checkNotNull(shizukuBridge.withService { svc -> svc.measureAba(name, guard) }) {
+                "Shizuku bağlantısı kesildi."
+            }
+        } finally {
+            TestWindows.end(db, window, System.currentTimeMillis())
+        }
         check(!raw.startsWith("ERR:")) { raw.removePrefix("ERR:") }
-        val json = org.json.JSONObject(raw).put("versionCode", pkg.versionCode)
+        val json = org.json.JSONObject(raw).put("startedAtMs", started).put("versionCode", pkg.versionCode)
             .put("lastUpdateTimeMs", pkg.lastUpdateTimeMs).put("recordedAtMs", System.currentTimeMillis())
         importMeasurementJson(json.toString())
     }
@@ -592,51 +596,6 @@ class A55OptiRepository(private val context: Context) {
             put("note", note)
         }
         dbHelper.writableDatabase.insertWithOnConflict("cooldowns", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-    }
-
-    private fun mergeDailyLedger(db: SQLiteDatabase, entries: List<DailyUsageEntry>) {
-        if (entries.isEmpty()) return
-        db.beginTransaction()
-        try {
-            val stmt = db.compileStatement(
-                """
-                INSERT INTO daily_usage_ledger(package_name, epoch_day, foreground_ms, launch_count, foreground_visits)
-                VALUES (?, ?, ?, 0, ?)
-                ON CONFLICT(package_name, epoch_day) DO UPDATE SET
-                    foreground_ms = MAX(foreground_ms, excluded.foreground_ms),
-                    foreground_visits = MAX(foreground_visits, excluded.foreground_visits)
-                """.trimIndent()
-            )
-            for (e in entries) {
-                stmt.bindString(1, e.packageName)
-                stmt.bindLong(2, e.epochDay)
-                stmt.bindLong(3, e.foregroundMs.coerceAtLeast(0L))
-                stmt.bindLong(4, e.launchCount.coerceAtLeast(0).toLong())
-                stmt.executeInsert()
-                stmt.clearBindings()
-            }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-    }
-
-    private fun loadLedgerWindow(db: SQLiteDatabase, minEpochDay: Long): List<DailyUsageEntry> {
-        val list = mutableListOf<DailyUsageEntry>()
-        db.rawQuery(
-            "SELECT package_name, epoch_day, foreground_ms, foreground_visits FROM daily_usage_ledger WHERE epoch_day >= ?",
-            arrayOf(minEpochDay.toString())
-        ).use { c ->
-            while (c.moveToNext()) {
-                list += DailyUsageEntry(
-                    packageName = c.getString(0),
-                    epochDay = c.getLong(1),
-                    foregroundMs = c.getLong(2),
-                    launchCount = c.getInt(3)
-                )
-            }
-        }
-        return list
     }
 
     private fun loadCooldowns(db: SQLiteDatabase): Map<String, CooldownEntry> {

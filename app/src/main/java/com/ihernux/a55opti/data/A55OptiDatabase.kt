@@ -13,6 +13,7 @@ class A55OptiDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
     }
 
     override fun onCreate(db: SQLiteDatabase) {
+        createUsageTables(db)
         db.execSQL(
             """
             CREATE TABLE snapshots (
@@ -143,7 +144,17 @@ class A55OptiDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
         )
     }
 
+    private fun createUsageTables(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS usage_days_v5 (
+            package_name TEXT NOT NULL, build_id TEXT NOT NULL, epoch_day INTEGER NOT NULL,
+            duration INTEGER NOT NULL, visits INTEGER NOT NULL, last_used INTEGER NOT NULL,
+            PRIMARY KEY(package_name,build_id,epoch_day))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS test_windows (
+            id INTEGER PRIMARY KEY, package_name TEXT NOT NULL, started INTEGER NOT NULL, ended INTEGER)""")
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 5) createUsageTables(db)
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE snapshots ADD COLUMN sysui_gfx_summary TEXT")
         }
@@ -158,7 +169,7 @@ class A55OptiDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
 
     companion object {
         const val DB_NAME = "a55opti_local.db"
-        const val DB_VERSION = 4
+        const val DB_VERSION = 5
         const val MAX_SNAPSHOTS = 30
     }
 }

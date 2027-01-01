@@ -182,16 +182,6 @@ class DecisionEngineTest {
         assertEquals(DecisionOutcome.DO_NOTHING_COOLDOWN, outcome(blocked = true))
     }
 
-    @Test fun navigationWithinAnAppDoesNotInflateForegroundVisits() {
-        val visits = ForegroundVisits()
-        assertTrue(visits.enter("reader"))
-        assertFalse(visits.enter("reader"))
-        assertTrue(visits.enter("game"))
-        assertTrue(visits.enter("reader"))
-        visits.interrupt()
-        assertTrue(visits.enter("reader"))
-    }
-
     @Test fun partialArtAndNoGainArePackageScoped() {
         val pkg = normalPkg("org.example.reader")
         val missing = normalPkg("org.example.missing", uid = 10500)

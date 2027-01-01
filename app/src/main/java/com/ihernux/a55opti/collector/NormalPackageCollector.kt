@@ -18,7 +18,10 @@ import android.os.Process
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
-import com.ihernux.a55opti.engine.DailyUsageEntry
+import com.ihernux.a55opti.engine.Exclusion
+import com.ihernux.a55opti.engine.UsageTimeline
+import com.ihernux.a55opti.engine.UsageBucket
+import com.ihernux.a55opti.engine.UsageResult
 import com.ihernux.a55opti.engine.HardwareHealthParser
 import com.ihernux.a55opti.engine.HardwareHealthSnapshot
 import com.ihernux.a55opti.engine.RawPackageInfo
@@ -32,12 +35,10 @@ data class BatterySnapshot(
     val charging: Boolean = false
 )
 
-data class NormalCollectionResult(
+internal data class NormalCollectionResult(
     val packages: List<RawPackageInfo>,
-    val dailyEntries: List<DailyUsageEntry>,
-    val lastUsedByPackage: Map<String, Long>,
+    val usage: UsageResult,
     val usageAccessGranted: Boolean,
-    val observedLaunchDays: Int,
     val battery: BatterySnapshot
 )
 
@@ -62,7 +63,8 @@ class NormalPackageCollector(private val context: Context) {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    fun collect(nowMs: Long = System.currentTimeMillis(), usageDays: Int = 14, onPackages: (Int, Int) -> Unit = { _, _ -> }): NormalCollectionResult {
+    internal fun collect(nowMs: Long = System.currentTimeMillis(), usageDays: Int = 14,
+                         exclusions: Map<String, List<Exclusion>> = emptyMap(), onPackages: (Int, Int) -> Unit = { _, _ -> }): NormalCollectionResult {
         val pm = context.packageManager
         val installed = pm.getInstalledPackages(0)
 
@@ -114,18 +116,11 @@ class NormalPackageCollector(private val context: Context) {
         }
 
         val usageGranted = hasUsageAccess()
-        val (dailyEntries, lastUsed, observedLaunchDays) = if (usageGranted) {
-            collectUsage(nowMs, usageDays)
-        } else {
-            Triple(emptyList(), emptyMap(), 0)
-        }
-
+        val usage = if (usageGranted) collectUsage(nowMs, usageDays, rawPackages, exclusions) else null
         return NormalCollectionResult(
             packages = rawPackages,
-            dailyEntries = dailyEntries,
-            lastUsedByPackage = lastUsed,
-            usageAccessGranted = usageGranted,
-            observedLaunchDays = observedLaunchDays,
+            usage = usage ?: UsageResult(emptyList(), emptyMap(), 0, emptySet(), emptySet()),
+            usageAccessGranted = usageGranted && usage != null,
             battery = readBatterySnapshot()
         )
     }
@@ -184,32 +179,19 @@ class NormalPackageCollector(private val context: Context) {
         throw IllegalStateException("Paket koruması okunamadı (HomeLauncher). İşlem durdu.", e)
     }
 
-    private fun collectUsage(nowMs: Long, usageDays: Int): Triple<List<DailyUsageEntry>, Map<String, Long>, Int> {
+    private fun collectUsage(nowMs: Long, usageDays: Int, packages: List<RawPackageInfo>,
+                             exclusions: Map<String, List<Exclusion>>): UsageResult? {
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val zone = ZoneId.systemDefault()
-        val windowStartMs = nowMs - 14L * 24L * 60L * 60L * 1000L
-
-        val fgByKey = mutableMapOf<Pair<String, Long>, Long>()
-        val lastUsed = mutableMapOf<String, Long>()
-
-        val dailyStart = nowMs - usageDays * 86_400_000L
-        val dailyStats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, dailyStart, nowMs)
-        for (stat in dailyStats) {
-            if (stat.totalTimeInForeground <= 0L && stat.lastTimeUsed <= 0L) continue
-            val pkg = stat.packageName
-            val dayMs = if (stat.firstTimeStamp > 0L) stat.firstTimeStamp else stat.lastTimeStamp
-            val epochDay = Instant.ofEpochMilli(dayMs).atZone(zone).toLocalDate().toEpochDay()
-            val key = pkg to epochDay
-            fgByKey[key] = (fgByKey[key] ?: 0L) + stat.totalTimeInForeground
-            val prevLast = lastUsed[pkg] ?: 0L
-            if (stat.lastTimeUsed > prevLast) lastUsed[pkg] = stat.lastTimeUsed
-        }
-
-        // Acilis sayisi icin halka tampon sinirindaki gercek olaylari tara.
-        val intervals = com.ihernux.a55opti.engine.ForegroundIntervals()
-        val visits = com.ihernux.a55opti.engine.ForegroundVisits()
-        val launchesByKey = mutableMapOf<Pair<String, Long>, Int>()
-        val observedEventDays = mutableSetOf<Long>()
+        val start = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+            .minusDays(usageDays - 1L).atStartOfDay(zone).toInstant().toEpochMilli()
+        val timeline = UsageTimeline(zone, start, nowMs, packages.associate {
+            it.packageName to maxOf(it.lastUpdateTimeMs, it.firstInstallTimeMs)
+        }, exclusions)
+        val buckets = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, nowMs).orEmpty()
+            .filter { it.totalTimeInForeground > 0L }
+            .map { UsageBucket(it.packageName, it.firstTimeStamp, it.lastTimeStamp, it.totalTimeInForeground) }
+        val windowStartMs = start - 86_400_000L // carry in a session crossing the first midnight
         val event = UsageEvents.Event()
         // API 35+ can filter in system_server, before parceling the event history.
         val events = if (Build.VERSION.SDK_INT >= 35) {
@@ -219,40 +201,19 @@ class NormalPackageCollector(private val context: Context) {
                 .build()
             usm.queryEvents(query)
         } else usm.queryEvents(windowStartMs, nowMs)
-        if (events == null) return Triple(emptyList(), emptyMap(), 0)
+        if (events == null) return null
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            val epochDay = Instant.ofEpochMilli(event.timeStamp).atZone(zone).toLocalDate().toEpochDay()
-            if (event.eventType == UsageEvents.Event.SCREEN_NON_INTERACTIVE ||
-                event.eventType == UsageEvents.Event.DEVICE_SHUTDOWN) {
-                intervals.interrupt()
-                visits.interrupt()
-            }
-            if (event.eventType == UsageEvents.Event.ACTIVITY_PAUSED) {
-                val pkg = event.packageName ?: continue
-                intervals.pause(pkg to epochDay, event.timeStamp)
-            }
-            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
-                val pkg = event.packageName ?: continue
-                val key = pkg to epochDay
-                observedEventDays += epochDay
-                intervals.resume(key, event.timeStamp)
-                lastUsed[pkg] = maxOf(lastUsed[pkg] ?: 0L, event.timeStamp)
-                if (visits.enter(pkg)) launchesByKey[key] = (launchesByKey[key] ?: 0) + 1
+            when (event.eventType) {
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN ->
+                    timeline.interrupt(event.timeStamp)
+                UsageEvents.Event.ACTIVITY_RESUMED ->
+                    timeline.resume(event.packageName ?: continue, event.className.orEmpty(), event.timeStamp)
+                UsageEvents.Event.ACTIVITY_PAUSED ->
+                    timeline.pause(event.packageName ?: continue, event.className.orEmpty(), event.timeStamp)
             }
         }
-
-        val allKeys = fgByKey.keys + launchesByKey.keys
-        val entries = allKeys.map { (pkg, day) ->
-            DailyUsageEntry(
-                packageName = pkg,
-                epochDay = day,
-                foregroundMs = intervals.resolve(pkg to day, fgByKey[pkg to day]),
-                launchCount = launchesByKey[pkg to day] ?: 0
-            )
-        }
-
-        return Triple(entries, lastUsed, observedEventDays.size)
+        return timeline.finish(buckets)
     }
 
     fun readBatteryTemperatureC(): Double? = readBatterySnapshot().tempC

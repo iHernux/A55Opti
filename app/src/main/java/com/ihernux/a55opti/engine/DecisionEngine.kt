@@ -260,8 +260,8 @@ class DecisionEngine(
         if (usage == null || route == null) {
             val rule = policy.requirements(pkg.isGame)
             return Triple(DecisionOutcome.DO_NOTHING_LOW_USAGE, 0.0, AppLocale.t(
-                "Son 14 günde güncelleme günü hariç $observed. Gereken $rule.",
-                "Last 14 days after the update day · $observed. Requires $rule."))
+                "Son 14 günde son kurulum veya güncellemeden sonra $observed. Gereken $rule.",
+                "Last 14 days since install or update · $observed. Requires $rule."))
         }
         if (uncertainty > thresholds.maxUncertaintyForCandidate) {
             return Triple(DecisionOutcome.DO_NOTHING_UNCERTAIN, 0.0,

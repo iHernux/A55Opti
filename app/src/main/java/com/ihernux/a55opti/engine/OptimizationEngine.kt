@@ -68,6 +68,9 @@ object OptimizationEngine {
             batteryTempC != null && batteryTempC.isFinite() && batteryTempC in -20.0..<maxBatteryTempC
     }
 
+    fun measurementTargets(report: AnalysisReport): List<DecisionRecord> =
+        selectTargets(report).filter { it.artStatus == ArtFilter.VERIFY }
+
     fun selectTargets(report: AnalysisReport): List<DecisionRecord> =
         report.decisions.filter {
             it.outcome == DecisionOutcome.CANDIDATE &&

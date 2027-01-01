@@ -32,8 +32,8 @@ internal fun PolicyDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(if (tr) "Aday seçimi" else "Eligibility", style = MaterialTheme.typography.titleSmall)
-                Text(if (tr) "Son 14 günde güncellemenin ertesi gününden itibaren toplam süre ve iki koşuldan biri aranır."
-                    else "Within 14 days, starting the day after the update, meet the total time and either condition.",
+                Text(if (tr) "Son 14 günde kurulum veya güncelleme anından sonraki süre ve iki koşuldan biri aranır."
+                    else "Within 14 days, starting at installation or update, meet the total time and either condition.",
                     style = MaterialTheme.typography.bodySmall)
                 Counter(if (tr) "Toplam dakika" else "Total minutes", minutes, 1..120) { minutes = it }
                 Counter(if (tr) "Aktif gün" else "Active days", days, 1..14) { days = it }

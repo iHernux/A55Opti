@@ -31,9 +31,11 @@ internal class AbaSession(
         ?.firstOrNull { it.isBaseApk && it.isPrimaryAbi && it.status.raw == filter }
         ?: error("ART $filter doğrulanamadı. Ölçüm geçersiz.")
 
-    private fun phase(filter: String, component: String): JSONObject {
-        val out = command("pm", "compile", "-m", filter, "-f", pkg)
-        check(out.lineSequence().any { it.trim() == "Success" }) { "ART komutu başarısız." }
+    private fun phase(filter: String, component: String, compile: Boolean = true): JSONObject {
+        if (compile) {
+            val out = command("pm", "compile", "-m", filter, "-f", pkg)
+            check(out.lineSequence().any { it.trim() == "Success" }) { "ART komutu başarısız." }
+        }
         state(filter)
         val times = JSONArray()
         var retries = 0
@@ -66,7 +68,9 @@ internal class AbaSession(
             .put("screenTimeoutTestMs", extended)
         try {
             writeTimeout(extended)
-            data.put("baselineA1", phase("verify", component))
+            val initial = state("verify")
+            data.put("originalFilter", initial.status.raw).put("originalReason", initial.reason)
+            data.put("baselineA1", phase("verify", component, compile = false))
             data.put("treatmentB", phase("speed-profile", component))
             data.put("controlA2", phase("verify", component))
             check(guard.ready()) { "Paket değişti." }
