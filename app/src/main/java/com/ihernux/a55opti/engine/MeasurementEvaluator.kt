@@ -218,11 +218,16 @@ class MeasurementEvaluator(
     private fun fmt(v: Double): String = "%.1f".format(v)
 }
 
-internal fun coldLaunchTime(output: String, pkg: String): Long? {
+internal fun coldLaunchTime(output: String, pkg: String): Long? = launchTime(output, pkg, "COLD")
+
+internal fun retryableLaunch(output: String, pkg: String): Boolean =
+    launchTime(output, pkg, "WARM") != null || launchTime(output, pkg, "HOT") != null
+
+private fun launchTime(output: String, pkg: String, state: String): Long? {
     val fields = output.lineSequence().map { it.trim() }.toList()
     fun value(name: String) = fields.singleOrNull { it.startsWith("$name:") }
         ?.substringAfter(":")?.trim()
-    if (value("Status") != "ok" || value("LaunchState") != "COLD" ||
+    if (value("Status") != "ok" || value("LaunchState") != state ||
         value("Activity")?.substringBefore("/") != pkg) return null
     return value("TotalTime")?.toLongOrNull()?.takeIf { it in 1..60000 }
 }

@@ -68,7 +68,7 @@ Restart advice requires sustained memory PSI (some ≥5% or full ≥2%, both 10 
 
 ## 4 · On-device A-B-A
 1. Enable Usage Access and authorize Shizuku. Plug in, unlock and scan under Optimize. Test **before** optimizing.
-2. Under Measure → A-B-A → Choose app select an eligible launcher app, save open work and confirm. Leave the device idle. Each of the 33 launches force-stops the target. Screen timeout is temporarily extended and checked on restoration. The service attempts to return to A55Opti even after failure.
+2. Under Measure → A-B-A → Choose app select an eligible launcher app, save open work and confirm. Leave the device idle. Each of the 33 accepted launches force-stops the target. Screen timeout is temporarily extended and checked on restoration. The service attempts to return to A55Opti even after failure.
 3. Each phase forces `pm compile -m <filter> -f <package>` and checks primary base APK state before and after sampling. A1 and A2 use verify. B uses speed-profile. A completed test **leaves verify**, even for a previously compiled app. Interruption may leave the last filter. If the service dies, check your display timeout manually.
 4. Each phase discards one warmup and records ten COLD launches from `am start -W`. Results under Measure show per-package TotalTime medians and interquartile ranges (IQR) in milliseconds. These measure launch time, not full content loading. JSON imports must include the warmup.
 5. B must beat the faster control by ≥8% and ≥50 ms and exceed the largest phase IQR. Over 25% control drift or a qualifying gain lost in noise calls for a retest. A valid speed-profile run below threshold excludes that build until updated. After a gain, rescan and use Optimize to apply the profile. Android may decline profile compilation. A filter change alone establishes no benefit.
@@ -81,3 +81,6 @@ The charging guard now checks both the connected power source and charging or fu
 
 ## 0.8.3 · Cold launches
 Resolve the target launcher before force-stop and use its explicit component for every cold start. An unresolved launcher stops the test before compilation.
+
+## 0.8.4 · Verified cold launches
+Allow one second after force-stop. Discard WARM or HOT restarts and retry up to twice per phase. Only 33 COLD starts qualify, including warmups.

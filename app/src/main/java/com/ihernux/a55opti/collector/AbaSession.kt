@@ -2,6 +2,7 @@ package com.ihernux.a55opti.collector
 
 import com.ihernux.a55opti.engine.DexoptParser
 import com.ihernux.a55opti.engine.coldLaunchTime
+import com.ihernux.a55opti.engine.retryableLaunch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -35,16 +36,22 @@ internal class AbaSession(
         check(out.lineSequence().any { it.trim() == "Success" }) { "ART komutu başarısız." }
         state(filter)
         val times = JSONArray()
-        repeat(11) {
+        var retries = 0
+        while (times.length() < 11) {
             command("am", "force-stop", "--user", "current", pkg)
+            // A55 can still classify an immediate restart as WARM after force-stop.
+            Thread.sleep(1000)
             val launch = command("am", "start", "-W", "--user", "current",
                 "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", component)
-            times.put(coldLaunchTime(launch, pkg) ?: error("Soğuk açılış doğrulanamadı."))
+            val time = coldLaunchTime(launch, pkg)
+            if (time != null) times.put(time)
+            else if (retries >= 2 || !retryableLaunch(launch, pkg)) error("Soğuk açılış doğrulanamadı.")
+            else retries++
             Thread.sleep(1000)
         }
         val actual = state(filter)
         return JSONObject().put("targetFilter", filter).put("actualFilterAfter", actual.status.raw)
-            .put("actualReasonAfter", actual.reason).put("launchTimesMs", times)
+            .put("discardedRestarts", retries).put("actualReasonAfter", actual.reason).put("launchTimesMs", times)
     }
 
     fun run(): String {

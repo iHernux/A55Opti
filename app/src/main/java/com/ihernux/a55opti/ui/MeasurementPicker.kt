@@ -33,8 +33,8 @@ internal fun MeasurementPicker(tr: Boolean, report: AnalysisReport?, busy: Boole
     selected?.let { app ->
         AlertDialog(onDismissRequest = { selected = null }, title = { Text(app.label) },
             text = { Text(if (tr)
-                "Uygulama 33 kez zorla kapatılıp açılır. Kaydedilmemiş işler kaybolabilir. Ekran süresi geçici olarak uzatılır. Test verify ile biter. Kesilirse son derleme durumu kalabilir. Telefonu kullanma."
-                else "33 forced stops and launches. Save your work. Screen timeout is temporarily extended. Ends in verify. Interruptions may leave the last filter in place. Leave the phone idle.") },
+                "Uygulama 33 kez (gerekirse en fazla 39) zorla kapatılıp açılır. Kaydedilmemiş işler kaybolabilir. Ekran süresi geçici olarak uzatılır. Test verify ile biter. Kesilirse son derleme durumu kalabilir. Telefonu kullanma."
+                else "33 forced stops (up to 39 with retries) and launches. Save your work. Screen timeout is temporarily extended. Ends in verify. Interruptions may leave the last filter in place. Leave the phone idle.") },
             confirmButton = { TextButton(onClick = { selected = null; start(app.packageName) }, enabled = !busy) {
                 Text(if (tr) "Testi başlat" else "Start test")
             } },

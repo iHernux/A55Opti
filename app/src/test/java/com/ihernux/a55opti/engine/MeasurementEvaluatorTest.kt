@@ -18,6 +18,9 @@ class MeasurementEvaluatorTest {
         assertEquals(472L, coldLaunchTime(raw, "org.reader"))
         assertEquals(null, coldLaunchTime(raw.replace("COLD", "WARM"), "org.reader"))
         assertEquals(null, coldLaunchTime(raw, "org.other"))
+        assertTrue(retryableLaunch(raw.replace("COLD", "WARM"), "org.reader"))
+        assertFalse(retryableLaunch(raw.replace("COLD", "WARM"), "org.other"))
+        assertFalse(retryableLaunch(raw, "org.reader"))
     }
 
     private val evaluator = MeasurementEvaluator()

@@ -11,8 +11,8 @@ android {
         applicationId = "com.ihernux.a55opti"
         minSdk = 29
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.8.3"
+        versionCode = 16
+        versionName = "0.8.4"
     }
 
     signingConfigs.create("release") {
