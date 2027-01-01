@@ -109,7 +109,7 @@ class DecisionEngineTest {
             pkg.lastUpdateTimeMs, Long.MAX_VALUE, "")
         fun analyze(item: RawPackageInfo) = engine.analyze(meta(AccessMode.SHIZUKU_READ_ONLY),
             listOf(item, missing), mapOf(name to PackageArtRecord(name, ArtFilter.VERIFY, "install", false, emptyList())),
-            mapOf(name to UsageWindowSummary(name, 120000, 4, 3, 3, nowMs, 0.0, false)), mapOf(name to blocked))
+            mapOf(name to UsageWindowSummary(name, 300000, 4, 3, 3, nowMs, 0.0, false)), mapOf(name to blocked))
         assertEquals(0, analyze(pkg).candidateCount)
         assertTrue(analyze(pkg).decisions.single { it.packageName == name }.rationale.contains(
             AppLocale.t("Güncellenene kadar", "until the next update")))
@@ -119,17 +119,50 @@ class DecisionEngineTest {
         assertEquals(DecisionOutcome.DO_NOTHING_UNCERTAIN, updated.decisions.single { it.packageName == missing.packageName }.outcome)
     }
 
+    @Test fun usageAlternativesRespectExactTimeBoundariesAndArtState() {
+        for (factor in 1..2) {
+            val policy = UsagePolicy(EngineThresholds(), refresh = factor == 2)
+            fun qualifies(ms: Long, starts: Int?, days: Int = 1, game: Boolean = false) =
+                policy.match(UsageWindowSummary("test", ms * factor, starts, days, 3, nowMs, 0.0, false), game) != null
+            assertTrue(qualifies(300000, 10))
+            assertFalse(qualifies(299999, 10))
+            assertTrue(qualifies(300000, null, 3))
+            assertFalse(qualifies(300000, 9, 2))
+            assertFalse(qualifies(1799999, 2))
+            assertTrue(qualifies(1800000, 2))
+            assertFalse(qualifies(3600000, 1))
+            assertFalse(qualifies(3599999, 1, game = true))
+            assertTrue(qualifies(3600000, 1, game = true))
+            assertFalse(qualifies(3600000, 10, days = 0, game = true))
+        }
+    }
+
+    @Test fun gameEligibilityHonorsDisabledStateAndInstallProfileThreshold() {
+        val pkg = normalPkg("org.demo.game").copy(isGame = true)
+        val name = pkg.packageName
+        fun count(filter: ArtFilter, minutes: Long, enabled: Boolean = true) =
+            engine.analyze(meta(AccessMode.SHIZUKU_READ_ONLY), listOf(pkg.copy(isEnabled = enabled)),
+                mapOf(name to PackageArtRecord(name, filter, "install-dm", false, emptyList())),
+                mapOf(name to UsageWindowSummary(name, minutes * 60000, 1, 1, 1, nowMs, 0.0, false)),
+                emptyMap()).candidateCount
+        assertEquals(1, count(ArtFilter.VERIFY, 60))
+        assertEquals(0, count(ArtFilter.SPEED_PROFILE, 60))
+        assertEquals(1, count(ArtFilter.SPEED_PROFILE, 120))
+        assertEquals(0, count(ArtFilter.VERIFY, 120, false))
+    }
+
     @Test fun refreshRequiresPostUpdateDaysAndNeverIncludesSelf() {
         fun check(name: String, days: Int, reason: String, used: Long = nowMs): Int {
             val pkg = normalPkg(name)
             return engine.analyze(meta(AccessMode.SHIZUKU_READ_ONLY), listOf(pkg),
                 mapOf(name to PackageArtRecord(name, ArtFilter.SPEED_PROFILE, reason, false, emptyList())),
-                mapOf(name to UsageWindowSummary(name, 120000, 5, days, 5, used, 0.0, false)),
+                mapOf(name to UsageWindowSummary(name, 600000, 5, days, 5, used, 0.0, false)),
                 emptyMap()).candidateCount
         }
         assertEquals(1, check("org.reader", 3, "install-dm"))
         assertEquals(0, check("org.reader", 2, "install"))
         assertEquals(0, check("org.reader", 5, "cmdline"))
+        assertEquals(0, check("org.reader", 5, "bg-dexopt"))
         assertEquals(0, check("org.reader", 5, "install", 1L))
         assertEquals(0, check("com.ihernux.a55opti", 5, "install"))
     }

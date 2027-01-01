@@ -102,9 +102,6 @@ class ProtectionClassifier(
         if (pkg.isDebuggable) {
             reasons += ProtectionReason.DEBUGGABLE
         }
-        if (pkg.isGame) {
-            reasons += ProtectionReason.GAME
-        }
 
         return reasons.distinct()
     }

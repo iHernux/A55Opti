@@ -2,7 +2,7 @@
 
 Selective, measurement-driven Android ART (`speed-profile`) optimizer and inspector built for Samsung Galaxy A55 (One UI). Designed as a transparent, low-overhead alternative to blind bulk recompilation — with zero root, zero Knox tampering, zero `INTERNET` permission, and no scheduled background work.
 
-## 0.9.0 · Reading a scan
+## 0.10.0 · Reading a scan
 
 Use **Optimize → Scan apps** to read current package states. A scan only reads system data and refreshes the local report. When targets are available, **Optimize** becomes the primary action. A failed scan preserves the previous list for inspection and disables compilation until a fresh scan succeeds.
 
@@ -13,10 +13,25 @@ Open **Settings** using the wrench for eligibility, charging, language and the o
 <p>
   <img src="docs/screenshots/preview-090-scan.png" width="30%" alt="Selective optimization with two sample candidates">
   <img src="docs/screenshots/preview-090-apps.png" width="30%" alt="Protected packages filtered by verify status">
-  <img src="docs/screenshots/preview-090-settings.png" width="30%" alt="Settings dialog on a narrow display">
+  <img src="docs/screenshots/preview-0100-settings.png" width="30%" alt="Settings dialog on a narrow display">
 </p>
 
 Android 17 test renders with sample packages. The settings preview uses a 320 dp display with text scaled to 130%.
+
+### Usage rules
+
+Meet **one** row within the post-update window. Minutes are cumulative. These are experimental defaults and provide no guarantee of a speedup.
+
+| Usage | verify | speed-profile with install or install-dm |
+| --- | --- | --- |
+| Frequent | 10 visits and 5 min | 10 visits and 10 min |
+| Regular | 3 days and 5 min | 3 days and 10 min |
+| Intensive | 2 visits and 30 min | 2 visits and 60 min |
+| Games only | 60 min | 120 min |
+
+Games can qualify through any row. All existing safety checks, including disabled packages and shared UIDs, still apply. Already profiled packages with other reasons such as `bg-dexopt` stay excluded. A missing visit count cannot satisfy a visit threshold. Foreground minutes and distinct days can still qualify.
+
+The configured minutes are a floor across all rows. The install profile multiplier applies after this floor. Days and visits adjust the regular and frequent rows respectively. Existing 3 days / 1 minute / 1 launch defaults migrate automatically. Custom settings carry over with a minimum of one per field. Lower custom values can widen eligibility. Review settings and rescan before compiling.
 
 ## Highlights
 
@@ -25,7 +40,7 @@ Android 17 test renders with sample packages. The settings preview uses a 320 dp
 - **Two access modes:**
   - **Normal mode:** Inventories installed packages, shared UID groups, dynamic protections, and rolling 14-day foreground usage (`PACKAGE_USAGE_STATS`). Unavailable ART metrics appear as `--`.
   - **Optional Shizuku mode:** Uses a strictly allowlisted AIDL `UserService` (`IReadOnlyShellService.aidl`) to read `dexopt` status, `thermalservice`, live SystemUI `gfxinfo`, hardware health telemetry, and Auto Blocker state (`rampart_main_switch_enabled`), and to run controlled selective `cmd package compile -m speed-profile <pkg>` or user-confirmed `svc power reboot`.
-- **Eligibility.** The Settings button adjusts days, foreground minutes and launches (defaults 3/1/1). A55Opti counts distinct days with positive foreground time within 14 days, excluding the update date because daily aggregates can span two builds. Foreground visits count entries from another package or after screen-off. They are approximate and do not measure cold starts. Older raw activity counts are excluded. A new install alone never qualifies. The optimizer excludes itself. Expand a row under Apps for the ART filter, reason and decision.
+- **Eligibility.** Games now follow the standard checks and can also qualify through a single long session. Use the wrench to set total minutes, active days and foreground visits (defaults 5/3/10). A55Opti counts distinct days with positive foreground time within 14 days, excluding the update date because daily aggregates can span two builds. Foreground visits count entries from another package or after screen-off. They are approximate and do not measure cold starts. Older raw activity counts are excluded. A new install alone never qualifies. The optimizer excludes itself. Expand a row under Apps for the ART filter, reason and decision.
 - **Two compilation paths.** Eligible `verify` packages use `speed-profile`. Eligible `speed-profile` packages with `install` or `install-dm` request a forced profile refresh. Android chooses the actual profiles and may fall back to verification. A reason is evidence of how ART was invoked, not proof of which profile was used or a speed gain.
 - **Auto Blocker & post-reboot handoff:** Displays current Auto Blocker state (via Shizuku), jumps straight to Samsung's Auto Blocker screen (`com.samsung.android.rampart/.ui.MainSettingActivity`), and optionally returns there after optimization — or posts a single one-shot notification (plus an in-app banner) after a confirmed reboot so you can re-enable Auto Blocker in one tap.
 - **Unthemed original app icons:** Loads icons directly from each app's own APK resources (`getResourcesForApplication`) and renders `AdaptiveIconDrawable` layers directly so custom Theme Park icon packs do not override app icons inside A55Opti.

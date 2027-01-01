@@ -32,12 +32,17 @@ internal fun PolicyDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(if (tr) "Aday seçimi" else "Eligibility", style = MaterialTheme.typography.titleSmall)
-                Text(if (tr) "Son 14 gün içinde, kurulum veya güncellemenin ertesi gününden itibaren."
-                    else "Last 14 days, starting the day after installation or update.",
+                Text(if (tr) "Son 14 günde güncellemenin ertesi gününden itibaren toplam süre ve iki koşuldan biri aranır."
+                    else "Within 14 days, starting the day after the update, meet the total time and either condition.",
                     style = MaterialTheme.typography.bodySmall)
+                Counter(if (tr) "Toplam dakika" else "Total minutes", minutes, 1..120) { minutes = it }
                 Counter(if (tr) "Aktif gün" else "Active days", days, 1..14) { days = it }
-                Counter(if (tr) "Dakika" else "Minutes", minutes, 0..120) { minutes = it }
-                Counter(if (tr) "Açılış" else "Launches", starts, 0..30) { starts = it }
+                Counter(if (tr) "Veya giriş" else "Or visits", starts, 1..30) { starts = it }
+                val long = maxOf(minutes, 30)
+                val play = maxOf(minutes, 60)
+                Text(if (tr) "Alternatif olarak $long dk ve 2 giriş ya da oyunlarda $play dk yeterli. Kurulum profili varsa tüm süreler iki katına çıkar."
+                    else "Alternatively, $long min with 2 visits or $play min of gameplay qualifies. Install profiles require twice the time.",
+                    style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 Option(if (tr) "Yalnızca şarjdayken derle" else "Compile only while charging", charging) { charging = it }
                 Option(if (tr) "Derlemeden sonra Oto Engelleyici ekranını göster" else "Open Auto Blocker settings after compilation",

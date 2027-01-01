@@ -1,5 +1,7 @@
 # 0.10.0
 
+- Include games in selective scans. Keep safety checks and support a long-play route. Show the matching usage route or unmet conditions per package.
+- Allow frequent, regular or intensive use. Default to 5 minutes with 10 visits or 3 days, 30 minutes with 2 visits, or 60 minutes for games. Double time thresholds for install profiles. Existing 3/1/1 defaults migrate automatically. Custom values have a floor of one.
 - Count foreground visits instead of individual activity resumes. Database v4 keeps historical snapshots and separates the new counts from legacy data. Visit history is rebuilt from the events still available to Android.
 
 # 0.9.0

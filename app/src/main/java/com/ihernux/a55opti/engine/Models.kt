@@ -92,7 +92,7 @@ enum class ProtectionReason(val labelTr: String, val labelEn: String) {
     DISABLED("Devre dışı", "Disabled"),
     VM_SAFE_MODE("VM_SAFE_MODE", "VM_SAFE_MODE"),
     DEBUGGABLE("Hata ayıklanabilir", "Debuggable"),
-    GAME("Oyun", "Game"),
+    GAME("Oyun", "Game"), // Read legacy reports only.
     HEALTH_APP("Sağlık / CGM", "Health / CGM"),
     KEYBOARD_IME("Klavye (IME)", "Keyboard (IME)"),
     WIDGET_PROVIDER("Widget sağlayıcı", "Widget provider"),
@@ -163,8 +163,8 @@ data class SharedUidGroupSummary(
 )
 
 data class EngineThresholds(
-    val minForegroundMs14d: Long = 1L * 60L * 1000L,
-    val minLaunches14d: Int = 1,
+    val minForegroundMs14d: Long = 5L * 60L * 1000L,
+    val minLaunches14d: Int = 10,
     val minObservedLaunchDays: Int = 1,
     val postUpdateCooldownMs: Long = 0L,
     val minForegroundDays: Int = 3,

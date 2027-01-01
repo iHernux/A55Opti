@@ -237,18 +237,21 @@ class DecisionEngine(
             )
         }
 
+        val policy = UsagePolicy(thresholds, refresh)
         val days = usage?.observedForegroundDays ?: 0
-        val needed = thresholds.minForegroundDays
-        if (usage == null || days < needed || usage.foregroundMs14d < thresholds.minForegroundMs14d ||
-            (usage.launchCountObserved ?: 0) < thresholds.minLaunches14d ||
-            (refresh && usage.lastTimeUsedMs <= lastChangedMs)) {
-            val minutes = thresholds.minForegroundMs14d / 60000
-            val starts = usage?.launchCountObserved?.toString() ?: "—"
-            val actualMinutes = (usage?.foregroundMs14d ?: 0L) / 60000
-            val required = thresholds.minLaunches14d
+        val minutes = (usage?.foregroundMs14d ?: 0L) / 60_000
+        val visits = usage?.launchCountObserved?.toString() ?: "—"
+        val observed = AppLocale.t("$days gün · $minutes dk · $visits giriş", "$days days · $minutes min · $visits visits")
+        if (refresh && usage != null && usage.foregroundMs14d > 0 && usage.lastTimeUsedMs <= lastChangedMs) {
+            return Triple(DecisionOutcome.DO_NOTHING_LOW_USAGE, 0.0,
+                AppLocale.t("Güncelleme sonrası kullanım doğrulanamadı.", "Post-update use is unconfirmed."))
+        }
+        val route = usage?.let { policy.match(it, pkg.isGame) }
+        if (usage == null || route == null) {
+            val rule = policy.requirements(pkg.isGame)
             return Triple(DecisionOutcome.DO_NOTHING_LOW_USAGE, 0.0, AppLocale.t(
-                "Son 14 günde kurulum veya güncelleme gününden sonra $days/$needed gün, $actualMinutes/$minutes dk, $starts/$required açılış.",
-                "Last 14 days excluding the update date and earlier · $days/$needed days, $actualMinutes/$minutes min, $starts/$required launches."))
+                "Son 14 günde güncelleme günü hariç $observed. Gereken $rule.",
+                "Last 14 days after the update day · $observed. Requires $rule."))
         }
         if (uncertainty > thresholds.maxUncertaintyForCandidate) {
             return Triple(DecisionOutcome.DO_NOTHING_UNCERTAIN, 0.0,
@@ -260,7 +263,7 @@ class DecisionEngine(
             "Install profile ($artReason). Refresh with local data if available.")
         else AppLocale.t("verify durumunda, derleme adayı.", "Currently verify, eligible to compile.")
         return Triple(DecisionOutcome.CANDIDATE, score,
-            AppLocale.t("$days gün kullanıldı. $detail", "Used on $days days. $detail"))
+            "$route · $observed. $detail")
     }
 
     private fun isCooldownActive(
