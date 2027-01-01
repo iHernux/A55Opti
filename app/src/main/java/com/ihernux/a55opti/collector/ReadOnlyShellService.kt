@@ -87,6 +87,16 @@ class ReadOnlyShellService : IReadOnlyShellService.Stub() {
     override fun runBackgroundDexoptJob(guard: ICompileGuard): String =
         BoundedCommand.run(listOf("cmd", "package", "bg-dexopt-job"), 180000L, guard::safe)
 
+    @Synchronized
+    override fun measureAba(packageName: String, guard: ICompileGuard): String {
+        if (!OptimizationEngine.validatePackageName(packageName)) return "ERR:INVALID_PKG"
+        return try {
+            AbaSession(packageName, guard, ::dumpSinglePackageDexopt).run()
+        } catch (e: Exception) {
+            "ERR:" + (e.message ?: "A-B-A durdu").take(220)
+        }
+    }
+
     override fun rebootDevice(): Int {
         val out = runFixedCommand(listOf("svc", "power", "reboot"), timeoutSeconds = 5L)
         return if (out.startsWith("ERR:")) -1 else 0

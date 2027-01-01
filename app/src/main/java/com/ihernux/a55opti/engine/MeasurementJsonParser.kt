@@ -68,19 +68,19 @@ object MeasurementJsonParser {
             "targetFilter": "verify",
             "actualFilterAfter": "verify",
             "actualReasonAfter": "vdex-dm",
-            "launchTimesMs": [900, 740, 750, 760, 755, 745]
+            "launchTimesMs": [900, 740, 750, 760, 755, 745, 740, 750, 760, 755, 745]
           },
           "treatmentB": {
             "targetFilter": "speed-profile",
             "actualFilterAfter": "speed-profile",
             "actualReasonAfter": "cmdline",
-            "launchTimesMs": [780, 620, 635, 630, 640, 625]
+            "launchTimesMs": [780, 620, 635, 630, 640, 625, 620, 635, 630, 640, 625]
           },
           "controlA2": {
             "targetFilter": "verify",
             "actualFilterAfter": "verify",
             "actualReasonAfter": "cmdline",
-            "launchTimesMs": [880, 745, 760, 752, 748, 755]
+            "launchTimesMs": [880, 745, 760, 752, 748, 755, 745, 760, 752, 748, 755]
           }
         }
     """.trimIndent()

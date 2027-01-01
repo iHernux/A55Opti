@@ -1,0 +1,74 @@
+package com.ihernux.a55opti.collector
+
+import com.ihernux.a55opti.engine.DexoptParser
+import com.ihernux.a55opti.engine.coldLaunchTime
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Runs inside the shell service so cleanup can survive a lost app callback. */
+internal class AbaSession(
+    private val pkg: String,
+    private val guard: ICompileGuard,
+    private val dump: (String) -> String
+) {
+    private fun setting(vararg args: String) =
+        BoundedCommand.run(listOf("settings", "--user", "current") + args, 5000).trim()
+    private fun timeout() = setting("get", "system", "screen_off_timeout").toLongOrNull()
+    private fun writeTimeout(value: Long) {
+        setting("put", "system", "screen_off_timeout", value.toString())
+        check(timeout() == value) { "Ekran süresini kontrol et ($value ms)." }
+    }
+
+    private fun command(vararg args: String): String {
+        check(guard.ready()) { "Paket, izin, şarj veya sıcaklık değişti." }
+        val result = BoundedCommand.run(args.toList(), 60000, guard::safe)
+        check(!result.startsWith("ERR:")) { result.take(80) }
+        return result
+    }
+
+    private fun state(filter: String) = DexoptParser.parse(dump(pkg))[pkg]?.entries
+        ?.firstOrNull { it.isBaseApk && it.isPrimaryAbi && it.status.raw == filter }
+        ?: error("ART $filter doğrulanamadı. Ölçüm geçersiz.")
+
+    private fun phase(filter: String): JSONObject {
+        val out = command("pm", "compile", "-m", filter, "-f", pkg)
+        check(out.lineSequence().any { it.trim() == "Success" }) { "ART komutu başarısız." }
+        state(filter)
+        val times = JSONArray()
+        repeat(11) {
+            command("am", "force-stop", "--user", "current", pkg)
+            val launch = command("am", "start", "-W", "--user", "current",
+                "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-p", pkg)
+            times.put(coldLaunchTime(launch, pkg) ?: error("Soğuk açılış doğrulanamadı."))
+            Thread.sleep(1000)
+        }
+        val actual = state(filter)
+        return JSONObject().put("targetFilter", filter).put("actualFilterAfter", actual.status.raw)
+            .put("actualReasonAfter", actual.reason).put("launchTimesMs", times)
+    }
+
+    fun run(): String {
+        check(guard.ready()) { "Paket, şarj veya ısı kontrolü başarısız." }
+        val old = checkNotNull(timeout()?.takeIf { it > 0 }) { "Ekran süresi okunamadı." }
+        val extended = maxOf(old, 1800000L)
+        val data = JSONObject().put("packageName", pkg).put("screenTimeoutBeforeMs", old)
+            .put("screenTimeoutTestMs", extended)
+        try {
+            writeTimeout(extended)
+            data.put("baselineA1", phase("verify"))
+            data.put("treatmentB", phase("speed-profile"))
+            data.put("controlA2", phase("verify"))
+            check(guard.ready()) { "Paket değişti." }
+        } finally {
+            try {
+                writeTimeout(old)
+                data.put("screenTimeoutRestoredMs", old)
+            } finally {
+                val back = BoundedCommand.run(listOf("am", "start", "-W", "-n",
+                    "com.ihernux.a55opti/.ui.MainActivity"), 10000)
+                data.put("returnedToPriorApp", back.lineSequence().any { it.trim() == "Status: ok" })
+            }
+        }
+        return data.toString()
+    }
+}

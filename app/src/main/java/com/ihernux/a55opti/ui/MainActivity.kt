@@ -635,14 +635,40 @@ private fun A55OptiApp(
                     rebootAdvice = rebootAdvice,
                     dbSizeBytes = dbSizeBytes,
                     measurements = measurements,
-                    onImportJson = { raw ->
+                    busy = isBusy,
+                    onMeasure = { name ->
+                        val current = report
+                        if (!isBusy && current != null) {
+                            isBusy = true
+                            scope.launch {
+                                try {
+                                    statusNote = "$name · A-B-A"
+                                    val result = repository.measure(current, name)
+                                    measurements = repository.loadMeasurements()
+                                    statusNote = "$name · " + result.verdict.label(isTr)
+                                } catch (e: Exception) {
+                                    statusNote = "A-B-A · " + e.message
+                                } finally {
+                                    runCatching { repository.runReadOnlyScan { } }.onSuccess { report = it }
+                                    if (!AutoBlockerHelper.restore(context)) statusNote += " Kablosuz hata ayıklamayı kapat."
+                                    isBusy = false
+                                }
+                            }
+                        }
+                    },
+                    onImportJson = submit@{ raw ->
+                        if (isBusy) return@submit
+                        isBusy = true
                         scope.launch {
                             try {
                                 val eval = repository.importMeasurementJson(raw)
                                 measurements = repository.loadMeasurements()
+                                if (eval.shouldTriggerCooldown) report = repository.runReadOnlyScan()
                                 statusNote = "${eval.packageName}: ${eval.verdict.label(isTr)}"
                             } catch (e: Throwable) {
                                 statusNote = "${AppLocale.t(isTr, "JSON hatası", "JSON error")}: ${e.message ?: e.javaClass.simpleName}"
+                            } finally {
+                                isBusy = false
                             }
                         }
                     },
@@ -910,6 +936,15 @@ private fun OptimizeScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                }
+            }
+        }
+
+        report?.meta?.thermalStatus?.let { level ->
+            if (level >= android.os.PowerManager.THERMAL_STATUS_SEVERE) {
+                item {
+                    Text(AppLocale.t(isTr, "Termal durum $level · Ciddi ısı, derleme durdu.",
+                        "Thermal level $level · Severe heat, compilation paused."), color = palette.red)
                 }
             }
         }
@@ -1697,6 +1732,8 @@ private fun MeasureScreen(
     rebootAdvice: RebootAdvice,
     dbSizeBytes: Long,
     measurements: List<StoredMeasurement>,
+    busy: Boolean,
+    onMeasure: (String) -> Unit,
     onImportJson: (String) -> Unit,
     feedbackMessage: String?
 ) {
@@ -1927,6 +1964,8 @@ private fun MeasureScreen(
             }
         }
 
+        item { MeasurementPicker(isTr, report, busy, onMeasure) }
+
         // Collapsible A-B-A JSON import
         item {
             OptiCard {
@@ -2029,10 +2068,12 @@ private fun MeasureScreen(
                         )
                     }
                     Text(
-                        "A1:${m.a1MedianMs?.let { "%.1f".format(it) } ?: "-"} · B:${m.bMedianMs?.let { "%.1f".format(it) } ?: "-"} · A2:${m.a2MedianMs?.let { "%.1f".format(it) } ?: "-"} ms",
+                        AppLocale.t(isTr, "Medyan", "Median") + " · A1:${m.a1MedianMs?.let { "%.1f".format(it) } ?: "-"} · B:${m.bMedianMs?.let { "%.1f".format(it) } ?: "-"} · A2:${m.a2MedianMs?.let { "%.1f".format(it) } ?: "-"} ms",
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.inkSecondary
                     )
+                    Text("IQR A1 / B / A2 · " + m.spreads.joinToString(" / ") { it?.toString() ?: "—" } + " ms",
+                        style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
                     Text(m.reasons, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
                 }
             }

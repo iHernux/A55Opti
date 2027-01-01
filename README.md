@@ -12,7 +12,7 @@ Selective, measurement-driven Android ART (`speed-profile`) optimizer and inspec
 
 ## Highlights
 
-- **Offline-first & minimal footprint:** No `INTERNET` permission, `allowBackup="false"`, no `WorkManager`, no RAM cleaner, no fake booster routines (`2.4 MB` R8 release APK).
+- **Offline-first & minimal footprint:** No `INTERNET` permission, `allowBackup="false"`, no `WorkManager`, no RAM cleaner, no fake booster routines (R8 release builds).
 - **Separate scan and optimization controls.** Launching the app starts a read-only scan. Permission changes during a scan trigger a refresh after it finishes. Incomplete ART dumps are rejected. Scan Apps runs independently of Optimize, which requires eligible targets. A count of zero means no eligible targets were found.
 - **Two access modes:**
   - **Normal mode:** Inventories installed packages, shared UID groups, dynamic protections, and rolling 14-day foreground usage (`PACKAGE_USAGE_STATS`). Unavailable ART metrics appear as `--`.
@@ -34,7 +34,7 @@ Selective, measurement-driven Android ART (`speed-profile`) optimizer and inspec
 | `WRITE_SECURE_SETTINGS` | Optional helper to enable wireless debugging when starting Shizuku |
 | `RECEIVE_BOOT_COMPLETED` | Strictly dormant receiver: shows a one-shot Auto Blocker reminder only if you confirmed a reboot |
 | `POST_NOTIFICATIONS` | Optional post-reboot Auto Blocker shortcut notification |
-| Shizuku `API_V23` (optional) | Allowlisted ART inspection, hardware health, SystemUI `gfxinfo`, Auto Blocker read, selective compile, optional reboot |
+| Shizuku `API_V23` (optional) | Allowlisted ART inspection, hardware health, SystemUI `gfxinfo`, Auto Blocker read, selective compile, confirmed A-B-A launches and temporary timeout adjustment, optional reboot |
 
 No network permission is declared.
 
@@ -65,3 +65,10 @@ Set A55_RELEASE_STORE_FILE (absolute path outside Git), A55_RELEASE_STORE_PASSWO
 Maintenance follows the same eligibility rules. The global Android job and automatic reboot prompt are removed from the workflow. Settings defaults to charging only. Thermal status 3+, battery at 40 °C or missing temperature stops compilation. During a long command a guard checks every second. Terminating the client cannot guarantee cancellation of work already delegated to ART. A55Opti switches wireless debugging back off after a scan or optimization if it enabled it in this process.
 
 Restart advice requires sustained memory PSI (some ≥5% or full ≥2%, both 10 and 60 seconds) and SystemUI jank (≥1000 frames, ≥12% janky or p99 ≥150 ms). These are provisional thresholds. Frame history can predate pressure. Swap use is informational.
+
+## 4 · On-device A-B-A
+1. Enable Usage Access and authorize Shizuku. Plug in, unlock and scan under Optimize. Test **before** optimizing.
+2. Under Measure → A-B-A → Choose app select an eligible launcher app, save open work and confirm. Leave the device idle. Each of the 33 launches force-stops the target. Screen timeout is temporarily extended and checked on restoration. The service attempts to return to A55Opti even after failure.
+3. Each phase forces `pm compile -m <filter> -f <package>` and checks primary base APK state before and after sampling. A1 and A2 use verify. B uses speed-profile. A completed test **leaves verify**, even for a previously compiled app. Interruption may leave the last filter. If the service dies, check your display timeout manually.
+4. Each phase discards one warmup and records ten COLD launches from `am start -W`. Results under Measure show per-package TotalTime medians and interquartile ranges (IQR) in milliseconds. These measure launch time, not full content loading. JSON imports must include the warmup.
+5. B must beat the faster control by ≥8% and ≥50 ms and exceed the largest phase IQR. Over 25% control drift or a qualifying gain lost in noise calls for a retest. A valid speed-profile run below threshold excludes that build until updated. After a gain, rescan and use Optimize to apply the profile. Android may decline profile compilation. A filter change alone establishes no benefit.

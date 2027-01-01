@@ -80,6 +80,22 @@ class DecisionEngineTest {
         assertEquals(DecisionOutcome.DO_NOTHING_UNCERTAIN, report.decisions.single().outcome)
     }
 
+    @Test fun partialArtAndNoGainArePackageScoped() {
+        val pkg = normalPkg("org.example.reader")
+        val missing = normalPkg("org.example.missing", uid = 10500)
+        val name = pkg.packageName
+        val blocked = CooldownEntry(name, CooldownReason.NO_GAIN, nowMs, pkg.versionCode,
+            pkg.lastUpdateTimeMs, Long.MAX_VALUE, "")
+        fun analyze(item: RawPackageInfo) = engine.analyze(meta(AccessMode.SHIZUKU_READ_ONLY),
+            listOf(item, missing), mapOf(name to PackageArtRecord(name, ArtFilter.VERIFY, "install", false, emptyList())),
+            mapOf(name to UsageWindowSummary(name, 120000, 4, 3, 3, nowMs, 0.0, false)), mapOf(name to blocked))
+        assertEquals(0, analyze(pkg).candidateCount)
+        val updated = analyze(pkg.copy(versionCode = 11))
+        assertEquals(1, updated.missingArtTotal)
+        assertEquals(1, updated.candidateCount)
+        assertEquals(DecisionOutcome.DO_NOTHING_UNCERTAIN, updated.decisions.single { it.packageName == missing.packageName }.outcome)
+    }
+
     @Test fun refreshRequiresPostUpdateDaysAndNeverIncludesSelf() {
         fun check(name: String, days: Int, reason: String, used: Long = nowMs): Int {
             val pkg = normalPkg(name)
@@ -138,7 +154,7 @@ class DecisionEngineTest {
             )
         )
 
-        // Default thresholds: freshly updated launcher app is immediately eligible; old low-usage & cooldown stay skipped.
+        // A recent update alone is insufficient.
         val report = engine.analyze(
             meta = meta(AccessMode.SHIZUKU_READ_ONLY),
             packages = listOf(recentPkg, bgPkg, cooledPkg),

@@ -45,6 +45,14 @@ class MeasurementEvaluator(
         // 2. Fiili ART gecisi dogrulamasi (Sound Assistant ornegi)
         val target = input.treatmentB.targetFilter
         val actual = input.treatmentB.actualFilterAfter
+        val controls = listOf(input.baselineA1, input.controlA2)
+        if (controls.any { it.targetFilter != ArtFilter.VERIFY || it.actualFilterAfter != ArtFilter.VERIFY } ||
+            target !in setOf(ArtFilter.SPEED_PROFILE, ArtFilter.SPEED)) {
+            return MeasurementEvaluation(input.packageName, MeasurementVerdict.INVALID_NO_ART_TRANSITION,
+                a1Stats, bStats, a2Stats, null, null, listOf(AppLocale.t(
+                    "A1 ve A2 verify olmalı, B derlenmiş olmalı.", "Expected verify controls and a compiled treatment.")),
+                false, null)
+        }
         if (actual == null || actual != target) {
             reasons += AppLocale.t(
                 "Hedef ART filtresi ${target.raw} istendi ancak fiili durum ${actual?.raw ?: "boş"} kaldı.",
@@ -64,12 +72,14 @@ class MeasurementEvaluator(
             )
         }
 
-        // 3. Ornek sayisi kontrolu (1 isinma haric >= 5 soguk acilis)
         val minN = thresholds.minSamplesPerPhase
-        if (a1Stats.sampleCount < minN || bStats.sampleCount < minN || a2Stats.sampleCount < minN) {
+        if ((controls + input.treatmentB).any { phase ->
+                phase.warmupAlreadyExcluded || phase.launchTimesMs.size != minN + 1 ||
+                    phase.launchTimesMs.any { it !in 1..60000 }
+            }) {
             reasons += AppLocale.t(
-                "1 ısınma hariç faz başına en az $minN soğuk açılış gerekli (A1=${a1Stats.sampleCount}, B=${bStats.sampleCount}, A2=${a2Stats.sampleCount}).",
-                "At least $minN cold launches per phase required excluding warmup (A1=${a1Stats.sampleCount}, B=${bStats.sampleCount}, A2=${a2Stats.sampleCount})."
+                "Her fazda 1 ısınma ve tam $minN soğuk açılış gerekli (A1=${a1Stats.sampleCount}, B=${bStats.sampleCount}, A2=${a2Stats.sampleCount}).",
+                "Exactly one warmup and $minN cold launches per phase required (A1=${a1Stats.sampleCount}, B=${bStats.sampleCount}, A2=${a2Stats.sampleCount})."
             )
             return MeasurementEvaluation(
                 packageName = input.packageName,
@@ -118,6 +128,13 @@ class MeasurementEvaluator(
         val consistent = mB < mA1 && mB < mA2
         val meetsThresholds = deltaMs >= thresholds.minImprovementMs && deltaPct >= thresholds.minImprovementPct
 
+        val noise = maxOf(a1Stats.iqrMs!!, bStats.iqrMs!!, a2Stats.iqrMs!!)
+        if (meetsThresholds && deltaMs <= noise) {
+            return MeasurementEvaluation(input.packageName, MeasurementVerdict.INVALID_INCONSISTENT_CONTROL,
+                a1Stats, bStats, a2Stats, deltaMs, deltaPct, listOf(AppLocale.t(
+                    "Kazanç IQR içinde. Daha sakin koşullarda tekrarla.", "Gain within IQR. Repeat in quieter conditions.")),
+                false, null)
+        }
         return if (consistent && meetsThresholds) {
             reasons += AppLocale.t(
                 "B fazı hem A1 (${fmt(mA1)} ms) hem A2 (${fmt(mA2)} ms) ortancasından belirgin hızlı (${fmt(mB)} ms, kazanç ${fmt(deltaMs)} ms / %${fmt(deltaPct)}).",
@@ -137,7 +154,7 @@ class MeasurementEvaluator(
             )
         } else {
             reasons += AppLocale.t(
-                "Anlamlı iyileşme eşiği (>= ${fmt(thresholds.minImprovementMs)} ms ve >= %${fmt(thresholds.minImprovementPct)}) karşılanmadı (A1=${fmt(mA1)}, B=${fmt(mB)}, A2=${fmt(mA2)}, fark=${fmt(deltaMs)} ms / %${fmt(deltaPct)}).",
+                "Fayda yok, Android’e bırak. Anlamlı iyileşme eşiği (>= ${fmt(thresholds.minImprovementMs)} ms ve >= %${fmt(thresholds.minImprovementPct)}) karşılanmadı (A1=${fmt(mA1)}, B=${fmt(mB)}, A2=${fmt(mA2)}, fark=${fmt(deltaMs)} ms / %${fmt(deltaPct)}).",
                 "Improvement threshold (>= ${fmt(thresholds.minImprovementMs)} ms and >= ${fmt(thresholds.minImprovementPct)}%) not met (A1=${fmt(mA1)}, B=${fmt(mB)}, A2=${fmt(mA2)}, delta=${fmt(deltaMs)} ms / ${fmt(deltaPct)}%)."
             )
             MeasurementEvaluation(
@@ -199,4 +216,13 @@ class MeasurementEvaluator(
     }
 
     private fun fmt(v: Double): String = "%.1f".format(v)
+}
+
+internal fun coldLaunchTime(output: String, pkg: String): Long? {
+    val fields = output.lineSequence().map { it.trim() }.toList()
+    fun value(name: String) = fields.singleOrNull { it.startsWith("$name:") }
+        ?.substringAfter(":")?.trim()
+    if (value("Status") != "ok" || value("LaunchState") != "COLD" ||
+        value("Activity")?.substringBefore("/") != pkg) return null
+    return value("TotalTime")?.toLongOrNull()?.takeIf { it in 1..60000 }
 }

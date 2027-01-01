@@ -58,7 +58,8 @@ data class StoredMeasurement(
     val deltaMs: Double?,
     val deltaPct: Double?,
     val actualFilterAfter: String?,
-    val reasons: String
+    val reasons: String,
+    val spreads: List<Double?>
 )
 
 data class ScanPhase(val labelTr: String, val labelEn: String, val work: WorkProgress? = null) {
@@ -294,14 +295,19 @@ class A55OptiRepository(private val context: Context) {
             }
             db.insertOrThrow("measurement_runs", null, cv)
 
-            if (evaluation.shouldTriggerCooldown && evaluation.cooldownReason != null) {
+            if (evaluation.shouldTriggerCooldown && evaluation.cooldownReason != null &&
+                input.treatmentB.targetFilter == ArtFilter.SPEED_PROFILE && input.versionCode > 0 &&
+                (evaluation.cooldownReason == CooldownReason.NO_GAIN ||
+                    loadCooldowns(db)[input.packageName]?.reason != CooldownReason.NO_GAIN)) {
+                scannedBuilds = null
                 val cd = ContentValues().apply {
                     put("package_name", input.packageName)
                     put("reason", evaluation.cooldownReason.name)
                     put("recorded_at_ms", input.recordedAtMs)
                     put("version_code", input.versionCode)
                     put("last_update_time_ms", input.lastUpdateTimeMs)
-                    put("expires_at_ms", input.recordedAtMs + thresholds.cooldownDurationMs)
+                    put("expires_at_ms", if (evaluation.cooldownReason == CooldownReason.NO_GAIN)
+                        Long.MAX_VALUE else input.recordedAtMs + thresholds.cooldownDurationMs)
                     put("note", evaluation.reasons.firstOrNull().orEmpty())
                 }
                 db.insertWithOnConflict("cooldowns", null, cd, SQLiteDatabase.CONFLICT_REPLACE)
@@ -319,8 +325,8 @@ class A55OptiRepository(private val context: Context) {
         db.rawQuery(
             """
             SELECT id, package_name, recorded_at_ms, verdict, a1_median_ms, b_median_ms,
-                   a2_median_ms, delta_ms, delta_pct, actual_filter_after, reasons
-            FROM measurement_runs ORDER BY id DESC LIMIT 50
+                   a2_median_ms, delta_ms, delta_pct, actual_filter_after, reasons, a1_iqr_ms, b_iqr_ms, a2_iqr_ms
+            FROM measurement_runs ORDER BY id DESC
             """.trimIndent(),
             null
         ).use { c ->
@@ -336,7 +342,8 @@ class A55OptiRepository(private val context: Context) {
                     deltaMs = if (c.isNull(7)) null else c.getDouble(7),
                     deltaPct = if (c.isNull(8)) null else c.getDouble(8),
                     actualFilterAfter = if (c.isNull(9)) null else c.getString(9),
-                    reasons = c.getString(10)
+                    reasons = c.getString(10),
+                    spreads = (11..13).map { if (c.isNull(it)) null else c.getDouble(it) }
                 )
             }
         }
@@ -344,6 +351,38 @@ class A55OptiRepository(private val context: Context) {
     }
 
     @Volatile private var scannedBuilds: Pair<Long, Map<String, com.ihernux.a55opti.engine.RawPackageInfo>>? = null
+
+    private suspend fun compileGuard(pkg: com.ihernux.a55opti.engine.RawPackageInfo? = null): com.ihernux.a55opti.collector.ICompileGuard {
+        val power = context.getSystemService(android.os.PowerManager::class.java)
+        val battery = context.getSystemService(android.os.BatteryManager::class.java)
+        val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+        val chargingOnly = settings.chargingOnly
+        val guard = object : com.ihernux.a55opti.collector.ICompileGuard.Stub() {
+            override fun ready() = safe() && collector.hasUsageAccess() && (pkg == null || collector.unchangedAndSafe(pkg))
+            override fun safe(): Boolean = job?.isActive == true && (!chargingOnly || battery.isCharging) &&
+                OptimizationEngine.isThermalSafe(power.currentThermalStatus, collector.readBatteryTemperatureC())
+        }
+        check(!chargingOnly || battery.isCharging) { "Derlemek için şarja bağla veya Ayarlar’dan şarj şartını kapat." }
+        return guard
+    }
+
+    suspend fun measure(report: AnalysisReport, name: String) = withContext(Dispatchers.IO) {
+        check(OptimizationEngine.selectTargets(report, OptimizationMode.SELECTIVE_FAST).any { it.packageName == name })
+        val pkg = checkNotNull(scannedBuilds?.takeIf { it.first == report.meta.timestampMs }?.second?.get(name)) {
+            "Önce yeniden tara."
+        }
+        check(pkg.hasLaunchIntent && collector.unchangedAndSafe(pkg)) { "Paket başlatılamıyor veya korumalı." }
+        val guard = compileGuard(pkg)
+        check(collector.hasUsageAccess()) { "Kullanım erişimi gerekli." }
+        scannedBuilds = null
+        val raw = checkNotNull(shizukuBridge.withService { svc ->
+            svc.measureAba(name, guard)
+        }) { "Shizuku bağlantısı kesildi." }
+        check(!raw.startsWith("ERR:")) { raw.removePrefix("ERR:") }
+        val json = org.json.JSONObject(raw).put("versionCode", pkg.versionCode)
+            .put("lastUpdateTimeMs", pkg.lastUpdateTimeMs).put("recordedAtMs", System.currentTimeMillis())
+        importMeasurementJson(json.toString())
+    }
 
     suspend fun runControlledOptimization(
         report: AnalysisReport,
@@ -353,6 +392,7 @@ class A55OptiRepository(private val context: Context) {
     ): OptimizationSummary = withContext(Dispatchers.IO) {
         val startedAll = System.currentTimeMillis()
         val targets = OptimizationEngine.selectTargets(report, mode)
+        val guard = compileGuard()
         val versionByPkg = checkNotNull(scannedBuilds?.takeIf { it.first == report.meta.timestampMs }?.second) {
             "Önce yeniden tara."
         }
@@ -363,15 +403,6 @@ class A55OptiRepository(private val context: Context) {
         var stoppedByThermal = false
         var bgRan = false
 
-        val power = context.getSystemService(android.os.PowerManager::class.java)
-        val battery = context.getSystemService(android.os.BatteryManager::class.java)
-        val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
-        val chargingOnly = settings.chargingOnly
-        val guard = object : com.ihernux.a55opti.collector.ICompileGuard.Stub() {
-            override fun safe(): Boolean = job?.isActive == true && (!chargingOnly || battery.isCharging) &&
-                OptimizationEngine.isThermalSafe(power.currentThermalStatus, collector.readBatteryTemperatureC())
-        }
-        check(!chargingOnly || battery.isCharging) { "Derlemek için şarja bağla veya Ayarlar’dan şarj şartını kapat." }
         val connected = shizukuBridge.withService { svc ->
             for ((idx, target) in targets.withIndex()) {
                 val thermal = ShizukuReadOnlyBridge.parseThermalStatus(svc.dumpThermalStatus().orEmpty())
@@ -411,7 +442,7 @@ class A55OptiRepository(private val context: Context) {
                 val prior = DexoptParser.parse(svc.dumpSinglePackageDexopt(target.packageName).orEmpty())[target.packageName]
                 val before = prior?.basePrimaryStatus
                 val refresh = isInstallProfile(target.artStatus, target.artReason)
-                if (pkg == null || pkg.uid != target.uid || pkg.lastUpdateTimeMs > report.meta.timestampMs ||
+                if (!collector.hasUsageAccess() || pkg == null || pkg.uid != target.uid || pkg.lastUpdateTimeMs > report.meta.timestampMs ||
                     classifier.classify(pkg, uidCounts.getValue(pkg.uid)).isNotEmpty() || before != target.artStatus || prior?.basePrimaryReason != target.artReason || !collector.unchangedAndSafe(pkg) ||
                     (!refresh && before != ArtFilter.VERIFY)) {
                     completed += PackageOptItemResult(target.packageName, target.label, target.artStatus,

@@ -172,7 +172,7 @@ data class EngineThresholds(
     val emaAlpha: Double = 0.25,
     val minImprovementMs: Double = 50.0,
     val minImprovementPct: Double = 8.0,
-    val minSamplesPerPhase: Int = 5,
+    val minSamplesPerPhase: Int = 10,
     val cooldownDurationMs: Long = 30L * 24L * 60L * 60L * 1000L
 )
 
