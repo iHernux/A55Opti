@@ -30,7 +30,7 @@ internal class AbaSession(
         ?.firstOrNull { it.isBaseApk && it.isPrimaryAbi && it.status.raw == filter }
         ?: error("ART $filter doğrulanamadı. Ölçüm geçersiz.")
 
-    private fun phase(filter: String): JSONObject {
+    private fun phase(filter: String, component: String): JSONObject {
         val out = command("pm", "compile", "-m", filter, "-f", pkg)
         check(out.lineSequence().any { it.trim() == "Success" }) { "ART komutu başarısız." }
         state(filter)
@@ -38,7 +38,7 @@ internal class AbaSession(
         repeat(11) {
             command("am", "force-stop", "--user", "current", pkg)
             val launch = command("am", "start", "-W", "--user", "current",
-                "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-p", pkg)
+                "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", component)
             times.put(coldLaunchTime(launch, pkg) ?: error("Soğuk açılış doğrulanamadı."))
             Thread.sleep(1000)
         }
@@ -49,15 +49,19 @@ internal class AbaSession(
 
     fun run(): String {
         check(guard.ready()) { "Paket, şarj veya ısı kontrolü başarısız." }
+        // Force-stop may exclude the target from implicit launcher resolution.
+        val resolved = command("cmd", "package", "resolve-activity", "--brief", "--user", "current",
+            "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-p", pkg)
+        val component = checkNotNull(launcherComponent(resolved, pkg)) { "Başlatıcı etkinliği bulunamadı." }
         val old = checkNotNull(timeout()?.takeIf { it > 0 }) { "Ekran süresi okunamadı." }
         val extended = maxOf(old, 1800000L)
         val data = JSONObject().put("packageName", pkg).put("screenTimeoutBeforeMs", old)
             .put("screenTimeoutTestMs", extended)
         try {
             writeTimeout(extended)
-            data.put("baselineA1", phase("verify"))
-            data.put("treatmentB", phase("speed-profile"))
-            data.put("controlA2", phase("verify"))
+            data.put("baselineA1", phase("verify", component))
+            data.put("treatmentB", phase("speed-profile", component))
+            data.put("controlA2", phase("verify", component))
             check(guard.ready()) { "Paket değişti." }
         } finally {
             try {
@@ -72,3 +76,8 @@ internal class AbaSession(
         return data.toString()
     }
 }
+
+internal fun launcherComponent(output: String, pkg: String): String? =
+    output.lineSequence().map(String::trim).singleOrNull {
+        it.startsWith("$pkg/") && it.substringAfter('/').matches(Regex("[A-Za-z0-9_.$]+"))
+    }

@@ -1,3 +1,7 @@
+# 0.8.3
+
+Resolve the target launcher before force-stop and use its explicit component for every cold start. An unresolved launcher stops the test before compilation.
+
 # 0.8.2
 
 The charging guard now checks both the connected power source and charging or full status in the battery broadcast. A-B-A errors appear beside the test controls.

@@ -78,3 +78,6 @@ When daily foreground time is missing or zero, completed same-day resume/pause i
 
 ## 0.8.2 · Charging check
 The charging guard now checks both the connected power source and charging or full status in the battery broadcast. A-B-A errors appear beside the test controls.
+
+## 0.8.3 · Cold launches
+Resolve the target launcher before force-stop and use its explicit component for every cold start. An unresolved launcher stops the test before compilation.

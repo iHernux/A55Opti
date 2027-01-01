@@ -6,6 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MeasurementEvaluatorTest {
+    @Test fun resolveOnlyTargetLauncher() {
+        val raw = "priority=0 preferredOrder=0\nai.x.grok/.main.GrokActivity"
+        assertEquals("ai.x.grok/.main.GrokActivity",
+            com.ihernux.a55opti.collector.launcherComponent(raw, "ai.x.grok"))
+        assertEquals(null, com.ihernux.a55opti.collector.launcherComponent(raw, "org.other"))
+    }
+
     @Test fun requireColdAndCorrectActivity() {
         val raw = "Status: ok\nLaunchState: COLD\nActivity: org.reader/.Main\nTotalTime: 472\nWaitTime: 550"
         assertEquals(472L, coldLaunchTime(raw, "org.reader"))
