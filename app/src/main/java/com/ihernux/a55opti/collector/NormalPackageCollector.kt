@@ -13,6 +13,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
+import com.ihernux.a55opti.engine.OptimizationEngine
 import android.os.Process
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
@@ -27,7 +28,8 @@ import java.time.ZoneId
 
 data class BatterySnapshot(
     val levelPct: Int?,
-    val tempC: Double?
+    val tempC: Double?,
+    val charging: Boolean = false
 )
 
 data class NormalCollectionResult(
@@ -278,7 +280,7 @@ class NormalPackageCollector(private val context: Context) {
         )
     }
 
-    private fun readBatterySnapshot(): BatterySnapshot {
+    fun readBatterySnapshot(): BatterySnapshot {
         val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             ?: return BatterySnapshot(null, null)
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -286,6 +288,8 @@ class NormalPackageCollector(private val context: Context) {
         val levelPct = if (level >= 0 && scale > 0) (level * 100) / scale else null
         val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
         val tempC = if (tempTenths != Int.MIN_VALUE) tempTenths / 10.0 else null
-        return BatterySnapshot(levelPct = levelPct, tempC = tempC)
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
+        return BatterySnapshot(levelPct, tempC, OptimizationEngine.isCharging(plugged, status))
     }
 }

@@ -75,3 +75,6 @@ Restart advice requires sustained memory PSI (some ≥5% or full ≥2%, both 10 
 
 ## 0.8.1 · Usage timing
 When daily foreground time is missing or zero, completed same-day resume/pause intervals fill the gap. Existing positive totals are never added twice.
+
+## 0.8.2 · Charging check
+The charging guard now checks both the connected power source and charging or full status in the battery broadcast. A-B-A errors appear beside the test controls.

@@ -1,3 +1,7 @@
+# 0.8.2
+
+The charging guard now checks both the connected power source and charging or full status in the battery broadcast. A-B-A errors appear beside the test controls.
+
 # 0.8.1
 
 When daily foreground time is missing or zero, completed same-day resume/pause intervals fill the gap. Existing positive totals are never added twice.

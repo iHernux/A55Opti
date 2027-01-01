@@ -6,6 +6,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OptimizationEngineTest {
+    @Test fun powerSourceAndStatusMustAgree() {
+        assertTrue(OptimizationEngine.isCharging(1, 2))
+        assertTrue(OptimizationEngine.isCharging(2, 5))
+        assertFalse(OptimizationEngine.isCharging(0, 2))
+        assertFalse(OptimizationEngine.isCharging(1, 4))
+        assertFalse(OptimizationEngine.isCharging(1, 1))
+    }
+
     @Test fun jobNeedsCompletionMarker() {
         check(!OptimizationEngine.jobFinished("Job cancelled."))
         check(!OptimizationEngine.jobFinished(""))

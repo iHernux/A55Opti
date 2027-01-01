@@ -64,6 +64,10 @@ object OptimizationEngine {
         output.lineSequence().any { it.trim() == "Success" } &&
             after in setOf(ArtFilter.VERIFY, ArtFilter.SPEED_PROFILE)
 
+    fun isCharging(plugged: Int, status: Int): Boolean = plugged > 0 &&
+        (status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == android.os.BatteryManager.BATTERY_STATUS_FULL)
+
     fun isThermalSafe(
         thermalStatus: Int?,
         batteryTempC: Double?,

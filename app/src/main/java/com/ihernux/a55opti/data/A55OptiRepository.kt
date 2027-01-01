@@ -354,15 +354,17 @@ class A55OptiRepository(private val context: Context) {
 
     private suspend fun compileGuard(pkg: com.ihernux.a55opti.engine.RawPackageInfo? = null): com.ihernux.a55opti.collector.ICompileGuard {
         val power = context.getSystemService(android.os.PowerManager::class.java)
-        val battery = context.getSystemService(android.os.BatteryManager::class.java)
         val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
         val chargingOnly = settings.chargingOnly
         val guard = object : com.ihernux.a55opti.collector.ICompileGuard.Stub() {
             override fun ready() = safe() && collector.hasUsageAccess() && (pkg == null || collector.unchangedAndSafe(pkg))
-            override fun safe(): Boolean = job?.isActive == true && (!chargingOnly || battery.isCharging) &&
-                OptimizationEngine.isThermalSafe(power.currentThermalStatus, collector.readBatteryTemperatureC())
+            override fun safe(): Boolean {
+                val battery = collector.readBatterySnapshot()
+                return job?.isActive == true && (!chargingOnly || battery.charging) &&
+                    OptimizationEngine.isThermalSafe(power.currentThermalStatus, battery.tempC)
+            }
         }
-        check(!chargingOnly || battery.isCharging) { "Derlemek için şarja bağla veya Ayarlar’dan şarj şartını kapat." }
+        check(!chargingOnly || collector.readBatterySnapshot().charging) { "Derlemek için şarja bağla veya Ayarlar’dan şarj şartını kapat." }
         return guard
     }
 

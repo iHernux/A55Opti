@@ -1964,7 +1964,13 @@ private fun MeasureScreen(
             }
         }
 
-        item { MeasurementPicker(isTr, report, busy, onMeasure) }
+        item {
+            Column {
+                MeasurementPicker(isTr, report, busy, onMeasure)
+                if (feedbackMessage != null && feedbackMessage.startsWith("A-B-A"))
+                    Text(feedbackMessage, color = palette.ink, modifier = Modifier.padding(12.dp))
+            }
+        }
 
         // Collapsible A-B-A JSON import
         item {
