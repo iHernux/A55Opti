@@ -203,7 +203,6 @@ object RebootAdvisor {
     fun evaluate(
         hw: HardwareHealthSnapshot?,
         systemUiGfx: SystemUiGfxStats?,
-        bgDexoptRan: Boolean = false,
         isTr: Boolean = AppLocale.isTurkish()
     ): RebootAdvice {
         val reasons = mutableListOf<String>()

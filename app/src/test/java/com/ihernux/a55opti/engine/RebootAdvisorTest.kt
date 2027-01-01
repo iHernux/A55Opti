@@ -53,12 +53,12 @@ class RebootAdvisorTest {
             systemUiPssMb = 250,
             systemUiSwapPssMb = 40
         )
-        val advice = RebootAdvisor.evaluate(healthy, systemUiGfx = null, bgDexoptRan = false, isTr = true)
+        val advice = RebootAdvisor.evaluate(healthy, systemUiGfx = null, isTr = true)
         assertEquals(RebootVerdict.NOT_NEEDED, advice.verdict)
         assertEquals(0, advice.triggerCount)
         assertTrue(advice.summaryTr.contains("10g 0s"))
 
-        val adviceEn = RebootAdvisor.evaluate(healthy, systemUiGfx = null, bgDexoptRan = false, isTr = false)
+        val adviceEn = RebootAdvisor.evaluate(healthy, systemUiGfx = null, isTr = false)
         assertEquals(RebootVerdict.NOT_NEEDED, adviceEn.verdict)
         assertTrue(adviceEn.summaryTr.contains("10d 0h"))
     }
@@ -70,7 +70,7 @@ class RebootAdvisorTest {
         assertEquals(hw, HardwareHealthSnapshot.decode(hw.encode()))
         assertEquals(0.83, hw.psiMemSomeAvg10!!, 0.001)
         assertEquals(0.66, hw.psiMemFullAvg60!!, 0.001)
-        assertEquals(RebootVerdict.NOT_NEEDED, RebootAdvisor.evaluate(hw, gfx, true).verdict)
+        assertEquals(RebootVerdict.NOT_NEEDED, RebootAdvisor.evaluate(hw, gfx).verdict)
         val high = hw.copy(psiMemFullAvg10 = 3.0, psiMemFullAvg60 = 2.0)
         assertEquals(RebootVerdict.NOT_NEEDED, RebootAdvisor.evaluate(high, null).verdict)
         assertEquals(RebootVerdict.RECOMMENDED, RebootAdvisor.evaluate(high, gfx).verdict)

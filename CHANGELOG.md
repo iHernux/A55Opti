@@ -1,3 +1,10 @@
+# 0.9.0
+
+- Put scanning and selective compilation first. Remove the redundant maintenance mode and global job from the shell service. Keep settings and language in one place. Opening Auto Blocker settings after a run is opt-in.
+- Separate decision and ART selectors. Candidates appear first in the breakdown. Temporary waits show time remaining and no-gain exclusions explain when an update can change the decision. The package list supports intersecting filters and UID search. A split status no longer overrides protection, cooldown or unknown results. The app preserves a previous report after failure without authorizing a stale write.
+- Show measured results first and treat noisy gains as inconclusive. Scope SystemUI data to the actual frame snapshot.
+- Filter the usage event query on Android 15 and newer, including Android 17. No extra privileges are requested.
+
 # 0.8.5
 
 Use the [Shizuku destroy transaction](https://github.com/RikkaApps/Shizuku-API/blob/master/demo/src/main/aidl/rikka/shizuku/demo/IUserService.aidl) so unbinding terminates the shell worker after each session.

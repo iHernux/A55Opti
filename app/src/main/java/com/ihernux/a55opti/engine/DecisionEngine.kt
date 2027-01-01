@@ -119,7 +119,8 @@ class DecisionEngine(
             speedTotal = decisions.count { it.artStatus == ArtFilter.SPEED },
             missingArtTotal = decisions.count { it.artStatus == ArtFilter.MISSING },
             candidateCount = candidateCount,
-            isHealthyNoOp = shizukuAvailable && meta.usageAccessGranted && candidateCount == 0,
+            isHealthyNoOp = shizukuAvailable && meta.usageAccessGranted && candidateCount == 0 &&
+                decisions.none { it.outcome == DecisionOutcome.DO_NOTHING_UNCERTAIN },
             sharedUidGroups = sharedUidGroups,
             decisions = decisions.sortedWith(
                 compareBy<DecisionRecord> { outcomeSortRank(it.outcome) }
@@ -179,6 +180,11 @@ class DecisionEngine(
             )
         }
 
+        if (artStatus in setOf(ArtFilter.RUN_FROM_APK, ArtFilter.QUICKEN)) {
+            return Triple(DecisionOutcome.DO_NOTHING_UNCERTAIN, 0.0, AppLocale.t(
+                "Bu ART durumu seçici derleme kapsamı dışında.",
+                "This ART filter is outside the selective compile policy."))
+        }
         val refresh = isInstallProfile(artStatus, artReason)
         if (artStatus != ArtFilter.VERIFY && !refresh) {
             val reasonPart = if (artReason.isNotBlank()) " ($artReason)" else ""
@@ -186,8 +192,8 @@ class DecisionEngine(
                 DecisionOutcome.DO_NOTHING_ALREADY_OPTIMIZED,
                 0.0,
                 AppLocale.t(
-                    "Zaten ${artStatus.raw}$reasonPart durumunda; ek derleme gereksiz.",
-                    "Already ${artStatus.raw}$reasonPart; extra compile unnecessary."
+                    "Zaten ${artStatus.raw}$reasonPart durumunda. Ek kazanç ölçülmedi.",
+                    "Already ${artStatus.raw}$reasonPart. No further gain measured."
                 )
             )
         }
@@ -211,10 +217,23 @@ class DecisionEngine(
             return Triple(
                 DecisionOutcome.DO_NOTHING_COOLDOWN,
                 0.0,
-                AppLocale.t(
-                    "Soğumada (${cooldown.reason.label()}); sürüm güncellenmedikçe tekrar önerilmez.",
-                    "In cooldown (${cooldown.reason.label()}); skipped until updated."
-                )
+                if (cooldown.expiresAtMs == Long.MAX_VALUE) {
+                    AppLocale.t(
+                        "${cooldown.reason.label()}. Güncellenene kadar Android’e bırakıldı.",
+                        "${cooldown.reason.label()}. Left to Android until the next update."
+                    )
+                } else {
+                    val minutes = 1 + (cooldown.expiresAtMs - nowMs - 1) / 60_000
+                    val remaining = when {
+                        minutes >= 1440 -> AppLocale.t("${minutes / 1440} gün ${minutes / 60 % 24} sa", "${minutes / 1440} d ${minutes / 60 % 24} h")
+                        minutes >= 60 -> AppLocale.t("${minutes / 60} sa ${minutes % 60} dk", "${minutes / 60} h ${minutes % 60} min")
+                        else -> AppLocale.t("$minutes dk", "$minutes min")
+                    }
+                    AppLocale.t(
+                        "${cooldown.reason.label()}. Yaklaşık $remaining sonra tekrar değerlendirilebilir.",
+                        "${cooldown.reason.label()}. Eligible for reassessment in about $remaining."
+                    )
+                }
             )
         }
 
@@ -224,9 +243,12 @@ class DecisionEngine(
             (usage.launchCountObserved ?: 0) < thresholds.minLaunches14d ||
             (refresh && usage.lastTimeUsedMs <= lastChangedMs)) {
             val minutes = thresholds.minForegroundMs14d / 60000
+            val starts = usage?.launchCountObserved?.toString() ?: "—"
+            val actualMinutes = (usage?.foregroundMs14d ?: 0L) / 60000
+            val required = thresholds.minLaunches14d
             return Triple(DecisionOutcome.DO_NOTHING_LOW_USAGE, 0.0, AppLocale.t(
-                "Son 14 günde güncelleme sonrası $days/$needed gün. En az $minutes dk ve ${thresholds.minLaunches14d} açılış gerekli.",
-                "$days/$needed days after update in the last 14 days. Requires $minutes min and ${thresholds.minLaunches14d} launches."))
+                "Son 14 günde kurulum veya güncelleme gününden sonra $days/$needed gün, $actualMinutes/$minutes dk, $starts/$required açılış.",
+                "Last 14 days excluding the update date and earlier · $days/$needed days, $actualMinutes/$minutes min, $starts/$required launches."))
         }
         if (uncertainty > thresholds.maxUncertaintyForCandidate) {
             return Triple(DecisionOutcome.DO_NOTHING_UNCERTAIN, 0.0,

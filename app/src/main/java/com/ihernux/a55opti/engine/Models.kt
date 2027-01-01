@@ -108,10 +108,10 @@ enum class ProtectionReason(val labelTr: String, val labelEn: String) {
 enum class DecisionOutcome(val labelTr: String, val labelEn: String) {
     CANDIDATE("Aday", "Candidate"),
     DO_NOTHING_PROTECTED("Korunan", "Protected"),
-    DO_NOTHING_ALREADY_OPTIMIZED("Zaten derli", "Compiled"),
+    DO_NOTHING_ALREADY_OPTIMIZED("Derlenmiş", "Compiled"),
     DO_NOTHING_LOW_USAGE("Düşük kullanım", "Low use"),
     DO_NOTHING_RECENT_UPDATE("Yeni güncelleme", "Recent update"),
-    DO_NOTHING_COOLDOWN("Soğumada", "Cooldown"),
+    DO_NOTHING_COOLDOWN("Beklemede", "Cooldown"),
     DO_NOTHING_UNCERTAIN("Belirsiz", "Uncertain");
 
     fun label(isTr: Boolean = AppLocale.isTurkish()): String = if (isTr) labelTr else labelEn
@@ -239,7 +239,7 @@ enum class MeasurementVerdict(val labelTr: String, val labelEn: String) {
     INVALID_NO_ART_TRANSITION("Geçersiz · ART Geçmedi", "Invalid · No ART Transition"),
     INVALID_SCREEN_TIMEOUT_NOT_RESTORED("Geçersiz · Ekran Süresi Dönmedi", "Invalid · Timeout Not Restored"),
     INVALID_INSUFFICIENT_SAMPLES("Geçersiz · Yetersiz Örnek", "Invalid · Insufficient Samples"),
-    INVALID_INCONSISTENT_CONTROL("Geçersiz · Tutarsız Kontrol", "Invalid · Inconsistent Control");
+    INVALID_INCONSISTENT_CONTROL("Belirsiz · Tekrarla", "Inconclusive · Retest");
 
     fun label(isTr: Boolean = AppLocale.isTurkish()): String = if (isTr) labelTr else labelEn
 }

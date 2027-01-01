@@ -3,13 +3,6 @@ package com.ihernux.a55opti.engine
 fun isInstallProfile(filter: ArtFilter, reason: String) =
     filter == ArtFilter.SPEED_PROFILE && reason in setOf("install", "install-dm")
 
-enum class OptimizationMode(val labelTr: String, val labelEn: String) {
-    SELECTIVE_FAST("Akıllı Seçici", "Smart Selective"),
-    UPDATE_MAINTENANCE("Büyük Güncelleme Bakımı", "Update Maintenance");
-
-    fun label(isTr: Boolean = AppLocale.isTurkish()): String = if (isTr) labelTr else labelEn
-}
-
 enum class PackageOptOutcome(val labelTr: String, val labelEn: String) {
     COMPILED_VERIFIED("Derlendi", "Compiled"),
     NO_TRANSITION("Değişmedi", "Unchanged"),
@@ -30,7 +23,6 @@ data class PackageOptItemResult(
 )
 
 data class OptimizationProgress(
-    val mode: OptimizationMode,
     val currentIndex: Int,
     val totalCount: Int,
     val currentPackage: String?,
@@ -41,12 +33,10 @@ data class OptimizationProgress(
 )
 
 data class OptimizationSummary(
-    val mode: OptimizationMode,
     val totalTargets: Int,
     val verifiedCompiled: Int,
     val noTransitionCount: Int,
     val stoppedByThermal: Boolean,
-    val bgDexoptRan: Boolean,
     val totalDurationMs: Long,
     val items: List<PackageOptItemResult>
 )
@@ -78,7 +68,7 @@ object OptimizationEngine {
             batteryTempC != null && batteryTempC.isFinite() && batteryTempC in -20.0..<maxBatteryTempC
     }
 
-    fun selectTargets(report: AnalysisReport, mode: OptimizationMode): List<DecisionRecord> =
+    fun selectTargets(report: AnalysisReport): List<DecisionRecord> =
         report.decisions.filter {
             it.outcome == DecisionOutcome.CANDIDATE &&
                 it.protectionReasons.isEmpty() &&

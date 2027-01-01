@@ -132,7 +132,7 @@ class MeasurementEvaluator(
         if (meetsThresholds && deltaMs <= noise) {
             return MeasurementEvaluation(input.packageName, MeasurementVerdict.INVALID_INCONSISTENT_CONTROL,
                 a1Stats, bStats, a2Stats, deltaMs, deltaPct, listOf(AppLocale.t(
-                    "Kazanç IQR içinde. Daha sakin koşullarda tekrarla.", "Gain within IQR. Repeat in quieter conditions.")),
+                    "Fark ${fmt(deltaMs)} ms, en yüksek IQR ${fmt(noise)} ms. Daha sakin koşullarda tekrarla.", "Gain ${fmt(deltaMs)} ms, largest IQR ${fmt(noise)} ms. Repeat in quieter conditions.")),
                 false, null)
         }
         return if (consistent && meetsThresholds) {

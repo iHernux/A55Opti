@@ -18,7 +18,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,11 +33,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -77,30 +74,27 @@ import com.ihernux.a55opti.data.ScanPhase
 import com.ihernux.a55opti.data.StoredMeasurement
 import com.ihernux.a55opti.engine.AccessMode
 import com.ihernux.a55opti.engine.AnalysisReport
-import com.ihernux.a55opti.engine.AppLanguageMode
 import com.ihernux.a55opti.engine.AppLocale
 import com.ihernux.a55opti.engine.DecisionOutcome
 import com.ihernux.a55opti.engine.DecisionRecord
 import com.ihernux.a55opti.engine.MeasurementJsonParser
 import com.ihernux.a55opti.engine.MeasurementVerdict
 import com.ihernux.a55opti.engine.OptimizationEngine
-import com.ihernux.a55opti.engine.OptimizationMode
 import com.ihernux.a55opti.engine.OptimizationProgress
 import com.ihernux.a55opti.engine.OptimizationSummary
 import com.ihernux.a55opti.engine.PackageOptOutcome
 import com.ihernux.a55opti.engine.RebootAdvice
 import com.ihernux.a55opti.engine.RebootAdvisor
 import com.ihernux.a55opti.engine.RebootVerdict
-import com.ihernux.a55opti.engine.SharedUidGroupSummary
+import com.ihernux.a55opti.engine.PackageQuery
+import com.ihernux.a55opti.engine.ArtView
 import com.ihernux.a55opti.ui.components.OptiCard
 import com.ihernux.a55opti.ui.components.OptiFloatingBottomBar
-import com.ihernux.a55opti.ui.components.OptiLanguagePill
 import com.ihernux.a55opti.ui.components.OptiNavItem
 import com.ihernux.a55opti.ui.components.OptiPrecisionRing
 import com.ihernux.a55opti.ui.components.OptiPrimaryButton
 import com.ihernux.a55opti.ui.components.OptiSearchBar
 import com.ihernux.a55opti.ui.components.OptiSecondaryButton
-import com.ihernux.a55opti.ui.components.OptiSwitch
 import com.ihernux.a55opti.ui.theme.A55OptiTheme
 import com.ihernux.a55opti.ui.theme.LocalOptiDarkTheme
 import com.ihernux.a55opti.ui.theme.LocalOptiPalette
@@ -208,52 +202,6 @@ private enum class AppTab(val titleTr: String, val titleEn: String, val icon: Im
     fun title(isTr: Boolean): String = if (isTr) titleTr else titleEn
 }
 
-private enum class AppFilter(
-    val labelTr: String,
-    val labelEn: String,
-    val descriptionTr: String,
-    val descriptionEn: String
-) {
-    ALL(
-        "Tümü", "All",
-        "Cihazdaki tüm kurulu sistem ve üçüncü taraf paketler.",
-        "All installed system and third-party packages on this device."
-    ),
-    CANDIDATE(
-        "Aday", "Candidates",
-        "Kullanım eşiğini geçen verify veya kurulum profilli uygulamalar.",
-        "Verify and install-profile apps meeting usage thresholds."
-    ),
-    SPLIT_VERIFY(
-        "Split verify", "Split verify",
-        "Ana APK derli (speed-profile), ancak ek bir alt modül (split) verify kalmış.",
-        "Base APK is compiled (speed-profile), but an extra split module remains verify."
-    ),
-    ALREADY_OPTIMIZED(
-        "Derli", "Compiled",
-        "Zaten speed-profile/speed durumunda; tekrar derlemek fayda sağlamaz.",
-        "Already compiled with speed-profile/speed; recompiling gives no benefit."
-    ),
-    LOW_USAGE(
-        "Düşük", "Low use",
-        "Verify durumda ama son 14 günde neredeyse hiç açılmamış paketler.",
-        "In verify state, but barely opened in the last 14 days."
-    ),
-    PROTECTED(
-        "Korunan", "Protected",
-        "Knox, çekirdek sistem, ortak UID, GMS, başlatıcı, oyun, klavye, şebeke veya hata ayıklama paketleri; dokunulmaz.",
-        "Knox, core system, shared UID, GMS, launcher, games, IMEs, telephony, or debuggable packages; never touched."
-    ),
-    SHARED_UID(
-        "Ortak UID", "Shared UID",
-        "Aynı Linux kimliğini paylaşan sistem grupları; tekil müdahale risklidir.",
-        "System groups sharing the same Linux UID; individual changes are risky."
-    );
-
-    fun label(isTr: Boolean): String = if (isTr) labelTr else labelEn
-    fun description(isTr: Boolean): String = if (isTr) descriptionTr else descriptionEn
-}
-
 private fun formatTemp(tempC: Double, isTr: Boolean): String {
     val locale = if (isTr) Locale.forLanguageTag("tr-TR") else Locale.US
     return String.format(locale, "%.1f°C", tempC)
@@ -285,6 +233,7 @@ private fun A55OptiApp(
     var langMode by remember { mutableStateOf(AppLanguagePrefs.sync(context)) }
     val isTr = remember(langMode, refreshKey) { AppLocale.isTurkish() }
 
+    var packageQuery by remember { mutableStateOf(PackageQuery()) }
     var activeTab by remember { mutableStateOf(AppTab.OPTIMIZE) }
     var report by remember { mutableStateOf<AnalysisReport?>(null) }
     var measurements by remember { mutableStateOf<List<StoredMeasurement>>(emptyList()) }
@@ -295,8 +244,7 @@ private fun A55OptiApp(
     var progress by remember { mutableStateOf<OptimizationProgress?>(null) }
     var lastSummary by remember { mutableStateOf<OptimizationSummary?>(null) }
     var statusNote by remember { mutableStateOf<String?>(null) }
-    var returnToAutoBlockerAfter by remember { mutableStateOf(true) }
-    var showMaintenanceDialog by remember { mutableStateOf(false) }
+    var returnToAutoBlockerAfter by remember { mutableStateOf(repository.settings.returnToBlocker) }
     var showRebootDialog by remember { mutableStateOf(false) }
     var pendingAutoBlockerAfterReboot by remember {
         mutableStateOf(PostRebootAutoBlocker.isPending(context))
@@ -311,11 +259,10 @@ private fun A55OptiApp(
     val autoBlockerState = remember(refreshKey, report) {
         AutoBlockerHelper.readState(context, report?.meta?.autoBlockerRawState)
     }
-    val rebootAdvice = remember(report, lastSummary, isTr) {
+    val rebootAdvice = remember(report, isTr) {
         RebootAdvisor.evaluate(
             hw = report?.meta?.hardwareHealth,
             systemUiGfx = report?.meta?.systemUiGfx,
-            bgDexoptRan = lastSummary?.bgDexoptRan == true,
             isTr = isTr
         )
     }
@@ -373,16 +320,15 @@ private fun A55OptiApp(
                     !scanned.meta.usageAccessGranted -> AppLocale.t(isTr,
                         "Kullanım erişimi eksik. Aday değerlendirmesi yapılamadı.",
                         "Usage access missing. Candidates could not be evaluated.")
-                    scanned.candidateCount > 0 -> AppLocale.t(
-                        isTr,
-                        "${scanned.candidateCount} aday bulundu (${scanned.meta.scanDurationMs} ms). Optimize etmek için dokun.",
-                        "${scanned.candidateCount} candidates found (${scanned.meta.scanDurationMs} ms). Tap to optimize."
-                    )
-                    else -> AppLocale.t(
-                        isTr,
-                        "${scanned.totalPackages} paket tarandı · ${scanned.verifyTotal} verify · seçici derleme adayı yok.",
-                        "${scanned.totalPackages} packages scanned · ${scanned.verifyTotal} verify · no selective candidates."
-                    )
+                    scanned.candidateCount > 0 -> AppLocale.t(isTr,
+                        "Kullanım ve koruma kontrolleri geçti.",
+                        "Usage and protection checks passed.")
+                    !scanned.isHealthyNoOp -> AppLocale.t(isTr,
+                        "Bazı paketler değerlendirilemedi. Belirsiz sonuçlara bak.",
+                        "Some packages could not be assessed. Check uncertain results.")
+                    else -> AppLocale.t(isTr,
+                        "Şu anda derleme önerilmiyor.",
+                        "No compilation recommended right now.")
                 }
             } catch (e: Throwable) {
                 statusNote = "${AppLocale.t(isTr, "Hata", "Error")}: ${e.message ?: e.javaClass.simpleName}"
@@ -394,7 +340,7 @@ private fun A55OptiApp(
         }
     }
 
-    fun runOptimizeOnly(mode: OptimizationMode, runBgDexopt: Boolean) {
+    fun runOptimizeOnly() {
         if (isBusy) return
         isBusy = true
         scope.launch {
@@ -402,8 +348,8 @@ private fun A55OptiApp(
             progress = null
             try {
                 val current = checkNotNull(report) { AppLocale.t(isTr, "Önce tara.", "Scan first.") }
-                val targets = OptimizationEngine.selectTargets(current, mode)
-                if (current.meta.accessMode == AccessMode.SHIZUKU_READ_ONLY && (targets.isNotEmpty() || runBgDexopt)) {
+                val targets = OptimizationEngine.selectTargets(current)
+                if (current.meta.accessMode == AccessMode.SHIZUKU_READ_ONLY && targets.isNotEmpty()) {
                     statusNote = AppLocale.t(
                         isTr,
                         "${targets.size} uygulama kontrol ediliyor...",
@@ -411,8 +357,6 @@ private fun A55OptiApp(
                     )
                     val summary = repository.runControlledOptimization(
                         report = current,
-                        mode = mode,
-                        runBgDexopt = runBgDexopt,
                         onProgress = { progress = it }
                     )
                     lastSummary = summary
@@ -428,12 +372,10 @@ private fun A55OptiApp(
                         "${summary.verifiedCompiled} compiled · ${summary.noTransitionCount} unchanged · $failures failed")
                     val reason = when {
                         summary.stoppedByThermal -> AppLocale.t(isTr, "Isı yüksek veya ölçüm eksik. ", "High or missing temperature. ")
-                        runBgDexopt && !summary.bgDexoptRan -> AppLocale.t(isTr, "Android bakımı tamamlanmadı. ", "Android maintenance unconfirmed. ")
-                        summary.bgDexoptRan -> AppLocale.t(isTr, "Android bakımı tamamlandı. ", "Android maintenance finished. ")
                         else -> ""
                     }
                     statusNote = reason + counts + " · %.1f s".format(seconds)
-                    if (returnToAutoBlockerAfter && !summary.stoppedByThermal && failures == 0 && (!runBgDexopt || summary.bgDexoptRan)) {
+                    if (returnToAutoBlockerAfter && !summary.stoppedByThermal && failures == 0) {
                         onOpenAutoBlocker()
                     }
                 } else {
@@ -526,54 +468,13 @@ private fun A55OptiApp(
     }
 
     var showPolicy by remember { mutableStateOf(false) }
-    if (showPolicy) PolicyDialog(repository.settings, isTr, { showPolicy = false }) {
+    if (showPolicy) PolicyDialog(repository.settings, isTr, langMode, autoBlockerState,
+        openSecurity = onOpenAutoBlocker, close = { showPolicy = false }) { chosen ->
+        returnToAutoBlockerAfter = repository.settings.returnToBlocker
+        AppLanguagePrefs.save(context, chosen)
+        langMode = chosen
         showPolicy = false
         runScanOnly()
-    }
-    if (showMaintenanceDialog) {
-        val maintenanceTargets = report?.let {
-            OptimizationEngine.selectTargets(it, OptimizationMode.UPDATE_MAINTENANCE).size
-        } ?: 0
-        AlertDialog(
-            onDismissRequest = { showMaintenanceDialog = false },
-            containerColor = palette.tier1Mid,
-            titleContentColor = palette.ink,
-            textContentColor = palette.inkSecondary,
-            shape = RoundedCornerShape(24.dp),
-            title = {
-                Text(
-                    AppLocale.t(isTr, "Güncelleme Bakımı", "Update Maintenance"),
-                    style = MaterialTheme.typography.titleMedium
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        AppLocale.t(
-                            isTr,
-                            "Yalnızca kullanım eşiğini geçen adayları ($maintenanceTargets aday) speed-profile ile derler. Knox, çekirdek sistem, ortak UID, GMS, başlatıcı ve oyunlara dokunmaz; 40 °C’de veya sıcaklık okunamazsa durur.",
-                            "Compiles only usage-qualified apps ($maintenanceTargets candidates) with speed-profile. Skips Knox, core system, shared UID, GMS, launcher, and games; stops at 40 °C or when temperature is unavailable."
-                        ),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-
-                }
-            },
-            confirmButton = {
-                val allowed = maintenanceTargets > 0
-                DialogActions(
-                    dismiss = AppLocale.t(isTr, "Vazgeç", "Cancel"),
-                    confirm = if (allowed) AppLocale.t(isTr, "Başlat", "Start")
-                        else AppLocale.t(isTr, "Aday yok", "No targets"),
-                    enabled = allowed,
-                    onDismiss = { showMaintenanceDialog = false },
-                    onConfirm = {
-                        showMaintenanceDialog = false
-                        runOptimizeOnly(OptimizationMode.UPDATE_MAINTENANCE, false)
-                    }
-                )
-            }
-        )
     }
 
     val navItems = remember(isTr) { AppTab.entries.map { OptiNavItem(it.title(isTr), it.icon) } }
@@ -602,40 +503,33 @@ private fun A55OptiApp(
                     },
                     usageGranted = usageGranted,
                     shizukuStatus = shizukuStatus,
-                    autoBlockerState = autoBlockerState,
                     canToggleWirelessAdb = canToggleWirelessAdb,
                     isBusy = isBusy,
                     scanPhase = scanPhase,
                     progress = progress,
                     lastSummary = lastSummary,
                     statusNote = statusNote,
-                    returnToAutoBlocker = returnToAutoBlockerAfter,
-                    onToggleReturnAutoBlocker = { returnToAutoBlockerAfter = it },
-                    onOpenAutoBlocker = onOpenAutoBlocker,
+                    live = repository.isLive(report),
                     onOpenUsageAccess = onOpenUsageAccess,
                     onRequestShizuku = onRequestShizuku,
                     onPrepareWirelessShizuku = onPrepareWirelessShizuku,
-                    onOptimizeCandidates = { runOptimizeOnly(OptimizationMode.SELECTIVE_FAST, false) },
+                    onOptimizeCandidates = { runOptimizeOnly() },
                     onRescan = { runScanOnly() },
                     onSettings = { showPolicy = true },
-                    onOpenMaintenance = { showMaintenanceDialog = true },
                     onOpenRebootDialog = { showRebootDialog = true },
-                    onOpenAllApps = { activeTab = AppTab.APPS }
+                    onOpenAllApps = { decision ->
+                        packageQuery = PackageQuery(decision)
+                        activeTab = AppTab.APPS
+                    }
                 )
-                AppTab.APPS -> AppsScreen(isTr = isTr, report = report)
+                AppTab.APPS -> AppsScreen(isTr, report, packageQuery) { packageQuery = it }
                 AppTab.MEASURE -> MeasureScreen(
                     isTr = isTr,
-                    langMode = langMode,
-                    onSelectLanguage = { newMode ->
-                        AppLanguagePrefs.save(context, newMode)
-                        langMode = newMode
-                        statusNote = null
-                    },
                     report = report,
                     rebootAdvice = rebootAdvice,
                     dbSizeBytes = dbSizeBytes,
                     measurements = measurements,
-                    busy = isBusy,
+                    busy = isBusy || !repository.isLive(report),
                     onMeasure = { name ->
                         val current = report
                         if (!isBusy && current != null) {
@@ -649,7 +543,11 @@ private fun A55OptiApp(
                                 } catch (e: Exception) {
                                     statusNote = "A-B-A · " + e.message
                                 } finally {
-                                    runCatching { repository.runReadOnlyScan { } }.onSuccess { report = it }
+                                    runCatching { repository.runReadOnlyScan() }
+                                        .onSuccess { report = it }
+                                        .onFailure { statusNote = AppLocale.t(isTr,
+                                            "A-B-A · Son tarama yenilenemedi. Tekrar tara.",
+                                            "A-B-A · Could not refresh results. Scan again.") }
                                     if (!AutoBlockerHelper.restore(context)) statusNote += " Kablosuz hata ayıklamayı kapat."
                                     isBusy = false
                                 }
@@ -696,25 +594,21 @@ private fun OptimizeScreen(
     onResolvePendingAutoBlocker: () -> Unit,
     usageGranted: Boolean,
     shizukuStatus: ShizukuStatus,
-    autoBlockerState: AutoBlockerState,
     canToggleWirelessAdb: Boolean,
     isBusy: Boolean,
     scanPhase: ScanPhase?,
     progress: OptimizationProgress?,
     lastSummary: OptimizationSummary?,
     statusNote: String?,
-    returnToAutoBlocker: Boolean,
-    onToggleReturnAutoBlocker: (Boolean) -> Unit,
-    onOpenAutoBlocker: () -> Unit,
+    live: Boolean,
     onOpenUsageAccess: () -> Unit,
     onRequestShizuku: () -> Unit,
     onPrepareWirelessShizuku: () -> Unit,
     onOptimizeCandidates: () -> Unit,
     onRescan: () -> Unit,
     onSettings: () -> Unit,
-    onOpenMaintenance: () -> Unit,
     onOpenRebootDialog: () -> Unit,
-    onOpenAllApps: () -> Unit
+    onOpenAllApps: (DecisionOutcome) -> Unit
 ) {
     val palette = LocalOptiPalette.current
     val isNormalOnly = report?.meta?.accessMode == AccessMode.NORMAL_ONLY
@@ -733,29 +627,20 @@ private fun OptimizeScreen(
     val caption = when {
         scanPhase != null -> scanPhase.label(isTr)
         progress?.currentPackage != null -> progress.currentLabel ?: progress.currentPackage
-        progress != null -> AppLocale.t(isTr, "Android bakımı sürüyor…", "Android maintenance in progress…")
+        progress != null -> AppLocale.t(isTr, "Sonuç kontrol ediliyor…", "Verifying results…")
         isBusy -> AppLocale.t(isTr, "Hazırlanıyor…", "Preparing…")
         else -> statusNote
     }
     val ringColor = when {
         progress != null || scanPhase != null || isBusy -> palette.blue
         isNormalOnly -> palette.blue
+        !live -> palette.blue
         report?.isHealthyNoOp == true -> palette.green
-        autoBlockerState == AutoBlockerState.ENABLED -> palette.amber
         report != null && report.candidateCount > 0 -> palette.amber
         else -> palette.blue
     }
     val previewApps = remember(report) {
-        if (report == null) {
-            emptyList()
-        } else {
-            val candidates = report.decisions.filter { it.outcome == DecisionOutcome.CANDIDATE }
-            val splitVerify = report.decisions.filter { it.hasVerifySplit && it.outcome != DecisionOutcome.CANDIDATE }
-            val heavyOptimized = report.decisions
-                .filter { it.outcome == DecisionOutcome.DO_NOTHING_ALREADY_OPTIMIZED && !it.hasVerifySplit }
-                .sortedByDescending { it.foregroundMs14d }
-            (candidates + splitVerify + heavyOptimized).distinctBy { it.packageName }.take(5)
-        }
+        report?.decisions.orEmpty().filter { it.outcome == DecisionOutcome.CANDIDATE }.take(5)
     }
 
     LazyColumn(
@@ -765,7 +650,7 @@ private fun OptimizeScreen(
         contentPadding = PaddingValues(top = 14.dp, bottom = NAV_BOTTOM_CLEARANCE),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header + Auto Blocker status pill
+        // Keep policy and device actions in one place.
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -775,47 +660,15 @@ private fun OptimizeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("A55Opti", style = MaterialTheme.typography.titleLarge, color = palette.ink)
                     Text(
-                        "Galaxy A55 · One UI 9",
+                        "Galaxy A55 · Android " + Build.VERSION.RELEASE,
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
                 }
-                val isAbOn = autoBlockerState == AutoBlockerState.ENABLED
-                val dotColor = when (autoBlockerState) {
-                    AutoBlockerState.ENABLED -> palette.amber
-                    AutoBlockerState.DISABLED -> palette.green
-                    AutoBlockerState.UNKNOWN -> palette.inkMuted
-                }
-                val pillLabel = when (autoBlockerState) {
-                    AutoBlockerState.ENABLED -> AppLocale.t(isTr, "Engelleyici: Açık", "Auto Blocker: On")
-                    AutoBlockerState.DISABLED -> AppLocale.t(isTr, "Engelleyici: Kapalı", "Auto Blocker: Off")
-                    AutoBlockerState.UNKNOWN -> AppLocale.t(isTr, "Engelleyici", "Auto Blocker")
-                }
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (isAbOn) palette.amberSoft else palette.surfaceMid)
-                        .border(
-                            0.75.dp,
-                            if (isAbOn) palette.amber.copy(alpha = 0.45f) else palette.hairline,
-                            CircleShape
-                        )
-                        .clickable { onOpenAutoBlocker() }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(dotColor)
-                    )
-                    Text(
-                        text = pillLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (isAbOn) palette.amber else palette.ink
-                    )
+                androidx.compose.material3.IconButton(onClick = onSettings, enabled = !isBusy,
+                    modifier = Modifier.clip(CircleShape).background(palette.surfaceTop)) {
+                    Icon(OptiIcons.Wrench, AppLocale.t(isTr, "Ayarlar", "Settings"),
+                        tint = palette.ink, modifier = Modifier.size(22.dp))
                 }
             }
         }
@@ -860,19 +713,20 @@ private fun OptimizeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 24.dp, bottom = 18.dp),
+                        .padding(top = 16.dp, bottom = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     OptiPrecisionRing(
                         fraction = ringFraction,
                         accentColor = ringColor,
-                        size = 196.dp
+                        size = 164.dp
                     ) {
                         val headline = when {
                             work != null -> if (isTr) "%${work.percent}" else "${work.percent}%"
                             isBusy -> AppLocale.t(isTr, "Bekle", "Working")
                             report == null -> AppLocale.t(isTr, "Hazır", "Ready")
                             isNormalOnly -> AppLocale.t(isTr, "Kısıtlı", "Limited")
+                            !live -> AppLocale.t(isTr, "Önceki", "Previous")
                             !report.meta.usageAccessGranted -> AppLocale.t(isTr, "Eksik", "Limited")
                             else -> AppLocale.t(isTr, "${report.candidateCount} aday", "${report.candidateCount} eligible")
                         }
@@ -885,7 +739,7 @@ private fun OptimizeScreen(
                             else -> AppLocale.t(isTr, "${report.totalPackages} paket", "${report.totalPackages} packages")
                         }
                         Column(
-                            modifier = Modifier.width(122.dp),
+                            modifier = Modifier.width(108.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
@@ -918,20 +772,19 @@ private fun OptimizeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         HeroMetricCell(
-                            label = AppLocale.t(isTr, "Derli", "Compiled"),
+                            label = AppLocale.t(isTr, "Profilli", "Profiled"),
                             value = if (report == null || isNormalOnly) "--" else report.speedProfileTotal.toString(),
                             modifier = Modifier.weight(1f)
                         )
                         Box(Modifier.width(0.75.dp).height(26.dp).background(palette.hairline))
                         HeroMetricCell(
-                            label = AppLocale.t(isTr, "Aday", "Candidates"),
-                            value = if (report == null || isNormalOnly) "--" else report.candidateCount.toString(),
-                            valueColor = if (!isNormalOnly && (report?.candidateCount ?: 0) > 0) palette.amber else palette.ink,
+                            label = "verify",
+                            value = if (report == null || isNormalOnly) "--" else report.verifyTotal.toString(),
                             modifier = Modifier.weight(1f)
                         )
                         Box(Modifier.width(0.75.dp).height(26.dp).background(palette.hairline))
                         HeroMetricCell(
-                            label = AppLocale.t(isTr, "Sıcaklık", "Temp"),
+                            label = AppLocale.t(isTr, "Pil ısısı", "Battery"),
                             value = report?.meta?.batteryTempC?.let { formatTemp(it, isTr) } ?: "--",
                             modifier = Modifier.weight(1f)
                         )
@@ -949,105 +802,27 @@ private fun OptimizeScreen(
             }
         }
 
-        // Primary CTA + 2-column secondary actions
         item {
-            val count = report?.candidateCount ?: 0
-            val ready = shizukuStatus == ShizukuStatus.Ready
-            val scannedArt = report?.meta?.accessMode == AccessMode.SHIZUKU_READ_ONLY
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OptiSecondaryButton(
-                    text = if (isBusy && scanPhase != null) AppLocale.t(isTr, "Taranıyor…", "Scanning…")
-                        else AppLocale.t(isTr, "Uygulamaları Tara", "Scan Apps"),
-                    onClick = onRescan,
-                    enabled = !isBusy,
-                    leadingIcon = OptiIcons.Pulse,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OptiPrimaryButton(
-                    text = when {
-                        progress != null && isBusy -> AppLocale.t(isTr, "Optimize ediliyor…", "Optimizing…")
-                        !scannedArt || !ready -> AppLocale.t(isTr, "Optimize Et", "Optimize")
-                        count == 0 -> AppLocale.t(isTr, "Optimize Et · 0 aday", "Optimize · 0 eligible")
-                        else -> AppLocale.t(isTr, "Optimize Et · $count aday", "Optimize · $count eligible")
-                    },
-                    onClick = onOptimizeCandidates,
-                    enabled = !isBusy && ready && scannedArt && usageGranted && count > 0,
-                    leadingIcon = OptiIcons.Bolt
-                )
-                OptiSecondaryButton(
-                    text = AppLocale.t(isTr, "Ayarlar", "Settings"),
-                    onClick = onSettings, enabled = !isBusy, leadingIcon = OptiIcons.Wrench,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (!ready) {
-                    val needsPermission = shizukuStatus is ShizukuStatus.PermissionRequired
-                    OptiSecondaryButton(
-                        text = if (needsPermission) AppLocale.t(isTr, "Shizuku İzni Ver", "Allow Shizuku")
-                            else AppLocale.t(isTr, "Shizuku'yu Başlat", "Start Shizuku"),
-                        onClick = if (needsPermission) onRequestShizuku else onPrepareWirelessShizuku,
-                        enabled = !isBusy,
-                        leadingIcon = OptiIcons.Shield,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OptiSecondaryButton(
-                        text = AppLocale.t(isTr, "Güncelleme Bakımı", "Maintenance"),
-                        onClick = onOpenMaintenance,
-                        enabled = !isBusy && ready && scannedArt && usageGranted,
-                        leadingIcon = OptiIcons.Wrench,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OptiSecondaryButton(
-                        text = AppLocale.t(isTr, "Oto Engelleyici", "Auto Blocker"),
-                        onClick = onOpenAutoBlocker,
-                        leadingIcon = OptiIcons.Shield,
-                        highlightAmber = autoBlockerState == AutoBlockerState.ENABLED,
-                        modifier = Modifier.weight(1f)
-                    )
+            val canCompile = live && report?.meta?.accessMode == AccessMode.SHIZUKU_READ_ONLY &&
+                shizukuStatus == ShizukuStatus.Ready && usageGranted && report.candidateCount > 0
+            val scanLabel = AppLocale.t(isTr, "Uygulamaları tara", "Scan apps")
+            val compileLabel = AppLocale.t(isTr, "Optimize et", "Optimize")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (canCompile) {
+                    OptiSecondaryButton(scanLabel, onRescan, Modifier.fillMaxWidth(), !isBusy, OptiIcons.Pulse)
+                    OptiPrimaryButton(compileLabel, onOptimizeCandidates, enabled = !isBusy, leadingIcon = OptiIcons.Bolt)
+                } else {
+                    OptiPrimaryButton(scanLabel, onRescan, enabled = !isBusy, leadingIcon = OptiIcons.Pulse)
+                    OptiSecondaryButton(compileLabel, onOptimizeCandidates, Modifier.fillMaxWidth(), false, OptiIcons.Bolt)
                 }
             }
         }
-
-        // Compact Auto Blocker post-run card
-        item {
-            OptiCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            AppLocale.t(isTr, "İş bitince Oto Engelleyiciye git", "Return to Auto Blocker after"),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = palette.ink
-                        )
-                        Text(
-                            AppLocale.t(
-                                isTr,
-                                "Bitince güvenlik ayarına yönlendirir",
-                                "Opens security settings when finished"
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.inkSecondary
-                        )
-                    }
-                    OptiSwitch(
-                        checked = returnToAutoBlocker,
-                        onCheckedChange = onToggleReturnAutoBlocker
-                    )
-                }
-            }
+        if (report != null && live && !isBusy && !isNormalOnly && usageGranted) {
+            item { DecisionBreakdown(report, isTr, onOpenAllApps) }
         }
 
-        // Hardware-driven Reboot Advisor Card
-        if (report?.meta?.hardwareHealth != null) {
+        // Only offer a reboot when both pressure and frame evidence warrant it.
+        if (rebootAdvice.verdict == RebootVerdict.RECOMMENDED && shizukuStatus == ShizukuStatus.Ready) {
             item {
                 val (pillColor, pillBg) = when (rebootAdvice.verdict) {
                     RebootVerdict.RECOMMENDED -> palette.amber to palette.amberSoft
@@ -1158,7 +933,7 @@ private fun OptimizeScreen(
         if (!liveItems.isNullOrEmpty()) {
             item {
                 SectionHeaderRow(
-                    title = AppLocale.t(isTr, "Optimize Edilenler", "Optimized Apps"),
+                    title = AppLocale.t(isTr, "Derleme sonuçları", "Compile results"),
                     trailing = AppLocale.t(isTr, "${liveItems.size} işlem", "${liveItems.size} items")
                 )
             }
@@ -1207,12 +982,12 @@ private fun OptimizeScreen(
                     }
                 }
             }
-        } else if (previewApps.isNotEmpty()) {
+        } else if (previewApps.isNotEmpty() && !isBusy) {
             item {
                 SectionHeaderRow(
-                    title = AppLocale.t(isTr, "Öne Çıkan Uygulamalar", "Featured Apps"),
+                    title = AppLocale.t(isTr, "Derleme adayları", "Eligible apps"),
                     trailing = AppLocale.t(isTr, "Tümünü gör", "View all"),
-                    onTrailingClick = onOpenAllApps
+                    onTrailingClick = { onOpenAllApps(DecisionOutcome.CANDIDATE) }
                 )
             }
             item {
@@ -1250,7 +1025,7 @@ private fun OptimizeScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                DecisionBadge(app.outcome, app.hasVerifySplit, isTr)
+                                DecisionBadge(app.outcome, isTr)
                             }
                         }
                     }
@@ -1367,16 +1142,14 @@ private fun StatusPill(
 }
 
 @Composable
-private fun DecisionBadge(outcome: DecisionOutcome, hasVerifySplit: Boolean, isTr: Boolean) {
+private fun DecisionBadge(outcome: DecisionOutcome, isTr: Boolean) {
     val palette = LocalOptiPalette.current
-    val (label, fg, bg) = when {
-        outcome == DecisionOutcome.CANDIDATE -> Triple(AppLocale.t(isTr, "Aday", "Candidate"), palette.amber, palette.amberSoft)
-        hasVerifySplit -> Triple("Split", palette.amber, palette.amberSoft)
-        outcome == DecisionOutcome.DO_NOTHING_ALREADY_OPTIMIZED -> Triple(AppLocale.t(isTr, "Derli", "Compiled"), palette.green, palette.greenSoft)
-        outcome == DecisionOutcome.DO_NOTHING_LOW_USAGE -> Triple(AppLocale.t(isTr, "Düşük", "Low use"), palette.inkSecondary, palette.surfaceSubtle)
-        else -> Triple(AppLocale.t(isTr, "Korunan", "Protected"), palette.inkSecondary, palette.surfaceSubtle)
+    val (fg, bg) = when (outcome) {
+        DecisionOutcome.CANDIDATE -> palette.amber to palette.amberSoft
+        DecisionOutcome.DO_NOTHING_ALREADY_OPTIMIZED -> palette.green to palette.greenSoft
+        else -> palette.inkSecondary to palette.surfaceSubtle
     }
-    StatusPill(text = label, color = fg, bgColor = bg)
+    StatusPill(outcome.label(isTr), fg, bg)
 }
 
 @Composable
@@ -1417,12 +1190,10 @@ private fun ActionRow(
 }
 
 @Composable
-private fun AppsScreen(isTr: Boolean, report: AnalysisReport?) {
+private fun AppsScreen(isTr: Boolean, report: AnalysisReport?, selection: PackageQuery,
+                       change: (PackageQuery) -> Unit) {
     val palette = LocalOptiPalette.current
-    val darkTheme = LocalOptiDarkTheme.current
-    var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(AppFilter.ALL) }
-    var expandedPkg by remember { mutableStateOf<String?>(null) }
+    var expandedPkg by remember(selection) { mutableStateOf<String?>(null) }
 
     if (report == null) {
         Box(
@@ -1445,24 +1216,10 @@ private fun AppsScreen(isTr: Boolean, report: AnalysisReport?) {
         return
     }
 
-    val filtered = remember(report, filter, query) {
-        val q = query.trim().lowercase()
-        report.decisions.filter { item ->
-            val matchFilter = when (filter) {
-                AppFilter.ALL -> true
-                AppFilter.CANDIDATE -> item.outcome == DecisionOutcome.CANDIDATE
-                AppFilter.SPLIT_VERIFY -> item.hasVerifySplit
-                AppFilter.ALREADY_OPTIMIZED -> item.outcome == DecisionOutcome.DO_NOTHING_ALREADY_OPTIMIZED
-                AppFilter.LOW_USAGE -> item.outcome == DecisionOutcome.DO_NOTHING_LOW_USAGE
-                AppFilter.PROTECTED -> item.outcome == DecisionOutcome.DO_NOTHING_PROTECTED
-                AppFilter.SHARED_UID -> false
-            }
-            val matchQuery = q.isEmpty() ||
-                item.packageName.lowercase().contains(q) ||
-                item.label.lowercase().contains(q)
-            matchFilter && matchQuery
-        }
-    }
+    val hasArt = report.meta.accessMode == AccessMode.SHIZUKU_READ_ONLY
+    val query = if (hasArt) selection else selection.copy(art = ArtView.ALL)
+    val filtered = remember(report, query) { report.decisions.filter(query::matches) }
+    val groups = remember(report) { report.sharedUidGroups.associateBy { it.uid } }
 
     Column(
         modifier = Modifier
@@ -1477,7 +1234,7 @@ private fun AppsScreen(isTr: Boolean, report: AnalysisReport?) {
         ) {
             Text(AppLocale.t(isTr, "Uygulamalar", "Apps"), style = MaterialTheme.typography.titleLarge, color = palette.ink)
             StatusPill(
-                text = AppLocale.t(isTr, "${report.totalPackages} paket", "${report.totalPackages} packages"),
+                text = "${filtered.size} / ${report.totalPackages}",
                 color = palette.inkSecondary,
                 bgColor = palette.surfaceSubtle
             )
@@ -1485,96 +1242,42 @@ private fun AppsScreen(isTr: Boolean, report: AnalysisReport?) {
 
         Spacer(Modifier.height(12.dp))
         OptiSearchBar(
-            query = query,
-            onQueryChange = { query = it },
-            placeholder = AppLocale.t(isTr, "Uygulama veya paket ara", "Search app or package"),
+            query = query.text,
+            onQueryChange = { change(query.copy(text = it)) },
+            placeholder = AppLocale.t(isTr, "Uygulama, paket veya UID", "App, package or UID"),
             clearContentDescription = AppLocale.t(isTr, "Temizle", "Clear")
         )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AppFilter.entries.forEach { f ->
-                val count = when (f) {
-                    AppFilter.ALL -> report.decisions.size
-                    AppFilter.CANDIDATE -> report.decisions.count { it.outcome == DecisionOutcome.CANDIDATE }
-                    AppFilter.SPLIT_VERIFY -> report.decisions.count { it.hasVerifySplit }
-                    AppFilter.ALREADY_OPTIMIZED -> report.decisions.count { it.outcome == DecisionOutcome.DO_NOTHING_ALREADY_OPTIMIZED }
-                    AppFilter.LOW_USAGE -> report.decisions.count { it.outcome == DecisionOutcome.DO_NOTHING_LOW_USAGE }
-                    AppFilter.PROTECTED -> report.decisions.count { it.outcome == DecisionOutcome.DO_NOTHING_PROTECTED }
-                    AppFilter.SHARED_UID -> report.sharedUidGroups.size
-                }
-                val selected = filter == f
-                val chipBg = if (selected) palette.ctaBg else if (darkTheme) Color(0xFF17171C) else Color(0xFFFFFFFF)
-                val chipFg = if (selected) palette.ctaInk else palette.ink
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(chipBg)
-                        .border(0.75.dp, if (selected) Color.Transparent else palette.hairline, CircleShape)
-                        .clickable {
-                            filter = f
-                            expandedPkg = null
-                        }
-                        .padding(horizontal = 13.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Text(
-                        text = f.label(isTr),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                        ),
-                        color = chipFg
-                    )
-                    Text(
-                        text = count.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (selected) palette.ctaInk.copy(alpha = 0.72f) else palette.inkSecondary
-                    )
-                }
+        PackageSelectors(report.decisions, query, isTr, hasArt, change)
+        val explanation = when {
+            !hasArt -> AppLocale.t(isTr, "ART kaydı için Shizuku gerekli.", "Shizuku is required for ART data.")
+            query.art == ArtView.VERIFY -> AppLocale.t(isTr,
+                "Ana APK verify durumunda. Koruma ve kullanım şartları ayrıca kontrol edilir.",
+                "The base APK is verified. Usage and protections are separate checks.")
+            query.art == ArtView.SPLIT -> AppLocale.t(isTr, "En az bir ek modül verify durumunda.",
+                "At least one split is verified.")
+            query.art == ArtView.INSTALL -> AppLocale.t(isTr, "Kurulumda speed-profile uygulanmış.",
+                "Android applied speed-profile at install time.")
+            else -> null
+        }
+        if (explanation != null) Text(explanation, style = MaterialTheme.typography.bodySmall,
+            color = palette.inkSecondary, modifier = Modifier.padding(bottom = 8.dp))
+        if (filtered.isEmpty()) {
+            Text(AppLocale.t(isTr, "Eşleşme yok", "No matches"), color = palette.ink)
+            androidx.compose.material3.TextButton({ change(PackageQuery()) }) {
+                Text(AppLocale.t(isTr, "Filtreleri temizle", "Clear filters"))
             }
         }
-
-        Text(
-            text = filter.description(isTr),
-            style = MaterialTheme.typography.bodySmall,
-            color = palette.inkSecondary,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp, vertical = 2.dp)
-                .padding(bottom = 8.dp)
-        )
-
-        if (filter == AppFilter.SHARED_UID) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = NAV_BOTTOM_CLEARANCE),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(report.sharedUidGroups, key = { it.uid }) { group ->
-                    SharedUidGroupCard(group, isTr)
-                }
-            }
-        } else {
+        androidx.compose.runtime.key(query) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = NAV_BOTTOM_CLEARANCE),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 items(filtered, key = { it.packageName }) { item ->
-                    AppDecisionCard(
-                        item = item,
-                        isTr = isTr,
-                        expanded = expandedPkg == item.packageName,
-                        onToggle = {
-                            expandedPkg = if (expandedPkg == item.packageName) null else item.packageName
-                        }
-                    )
+                    AppDecisionCard(item, isTr, expandedPkg == item.packageName,
+                        groups[item.uid]?.packages.orEmpty()) {
+                        expandedPkg = if (expandedPkg == item.packageName) null else item.packageName
+                    }
                 }
             }
         }
@@ -1586,13 +1289,15 @@ private fun AppDecisionCard(
     item: DecisionRecord,
     isTr: Boolean,
     expanded: Boolean,
+    shared: List<String>,
     onToggle: () -> Unit
 ) {
     val palette = LocalOptiPalette.current
     val mins = item.foregroundMs14d / 60_000L
     val minUnit = if (isTr) "dk" else "min"
     val summaryLine = buildString {
-        if (item.hasVerifySplit) append("Split verify") else append(item.artStatus.raw)
+        append(item.artStatus.raw)
+        if (item.hasVerifySplit) append(" · split verify")
         if (mins > 0) append(" · $mins $minUnit")
     }
 
@@ -1625,7 +1330,7 @@ private fun AppDecisionCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                DecisionBadge(item.outcome, item.hasVerifySplit, isTr)
+                DecisionBadge(item.outcome, isTr)
                 Icon(
                     imageVector = if (expanded) OptiIcons.ChevronDown else OptiIcons.ChevronRight,
                     contentDescription = null,
@@ -1657,6 +1362,10 @@ private fun AppDecisionCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.ink
                     )
+                    if (shared.size > 1) {
+                        Text("UID " + item.uid + " · " + shared.filter { it != item.packageName }.joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
+                    }
                     val detailText = if (item.protectionReasons.isNotEmpty()) {
                         val list = item.protectionReasons.joinToString(", ") { it.label(isTr) }
                         AppLocale.t(
@@ -1679,55 +1388,8 @@ private fun AppDecisionCard(
 }
 
 @Composable
-private fun SharedUidGroupCard(group: SharedUidGroupSummary, isTr: Boolean) {
-    val palette = LocalOptiPalette.current
-    OptiCard {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("UID ${group.uid}", style = MaterialTheme.typography.titleSmall, color = palette.ink)
-                StatusPill(
-                    text = AppLocale.t(isTr, "${group.packages.size} paket", "${group.packages.size} packages"),
-                    color = palette.inkSecondary,
-                    bgColor = palette.surfaceSubtle
-                )
-            }
-            Text(
-                AppLocale.t(
-                    isTr,
-                    "verify:${group.verifyCount} · speed-profile:${group.speedProfileCount} · eksik:${group.missingOrUnknownCount}",
-                    "verify:${group.verifyCount} · speed-profile:${group.speedProfileCount} · missing:${group.missingOrUnknownCount}"
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.inkSecondary
-            )
-            HorizontalDivider(color = palette.hairline, thickness = 0.75.dp)
-            Text(
-                group.packages.take(10).joinToString("\n") +
-                    if (group.packages.size > 10) {
-                        AppLocale.t(
-                            isTr,
-                            "\n... (+${group.packages.size - 10} paket daha)",
-                            "\n... (+${group.packages.size - 10} more packages)"
-                        )
-                    } else {
-                        ""
-                    },
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.inkSecondary
-            )
-        }
-    }
-}
-
-@Composable
 private fun MeasureScreen(
     isTr: Boolean,
-    langMode: AppLanguageMode,
-    onSelectLanguage: (AppLanguageMode) -> Unit,
     report: AnalysisReport?,
     rebootAdvice: RebootAdvice,
     dbSizeBytes: Long,
@@ -1763,19 +1425,54 @@ private fun MeasureScreen(
                     Text(
                         AppLocale.t(
                             isTr,
-                            "Gerçek kare süreleri ve tarama bütçesi",
-                            "Live frame timings and scan budget"
+                            "Açılış süresi ve cihaz durumu",
+                            "Launch timing and device health"
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
                 }
-                OptiLanguagePill(
-                    mode = langMode,
-                    isTr = isTr,
-                    onSelect = onSelectLanguage,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+
+            }
+        }
+
+        item {
+            Column {
+                MeasurementPicker(isTr, report, busy, onMeasure)
+                if (feedbackMessage != null && feedbackMessage.startsWith("A-B-A"))
+                    Text(feedbackMessage, color = palette.ink, modifier = Modifier.padding(12.dp))
+            }
+        }
+
+        items(measurements, key = { it.id }) { m ->
+            OptiCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(m.packageName, style = MaterialTheme.typography.labelSmall, color = palette.ink, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                        val (fg, bg) = when (m.verdict) {
+                            MeasurementVerdict.VALID_IMPROVEMENT -> palette.green to palette.greenSoft
+                            MeasurementVerdict.VALID_NO_GAIN -> palette.inkSecondary to palette.surfaceSubtle
+                            MeasurementVerdict.INVALID_INCONSISTENT_CONTROL -> palette.amber to palette.amberSoft
+                            else -> palette.red to palette.redSoft
+                        }
+                        StatusPill(
+                            text = m.verdict.label(isTr),
+                            color = fg, bgColor = bg
+                        )
+                    }
+                    Text(
+                        AppLocale.t(isTr, "Medyan", "Median") + " · A1:${m.a1MedianMs?.let { "%.1f".format(it) } ?: "-"} · B:${m.bMedianMs?.let { "%.1f".format(it) } ?: "-"} · A2:${m.a2MedianMs?.let { "%.1f".format(it) } ?: "-"} ms",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.inkSecondary
+                    )
+                    Text("IQR A1 / B / A2 · " + m.spreads.joinToString(" / ") { it?.toString() ?: "—" } + " ms",
+                        style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
+                    Text(m.reasons, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
+                }
             }
         }
 
@@ -1789,9 +1486,9 @@ private fun MeasureScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("SystemUI · Quick Panel", style = MaterialTheme.typography.titleMedium, color = palette.ink)
+                            Text("SystemUI", style = MaterialTheme.typography.titleMedium, color = palette.ink)
                             Text(
-                                AppLocale.t(isTr, "Canlı gfxinfo kare dağılımı", "Live gfxinfo frame distribution"),
+                                AppLocale.t(isTr, "Son taramadaki kare süreleri", "Frame times at last scan"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.inkSecondary
                             )
@@ -1857,8 +1554,8 @@ private fun MeasureScreen(
                     Text(
                         AppLocale.t(
                             isTr,
-                            "One UI 9 Quick Panel sıçramaları SystemUI Compose ölçüm maliyetinden kaynaklanır; App Booster bunu değiştirmez.",
-                            "One UI 9 Quick Panel spikes come from SystemUI Compose measure cost; App Booster does not change this."
+                            "Tüm SystemUI karelerini içerir. Yalnızca hızlı paneli veya takılmanın nedenini göstermez.",
+                            "Includes all SystemUI frames. This cannot isolate the quick panel or identify the cause of jank."
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
@@ -1922,53 +1619,13 @@ private fun MeasureScreen(
             }
         }
 
-        // Scan budget & privacy 2x2 bento grid
-        if (report != null) {
-            val dbKb = dbSizeBytes / 1024L
-            val dateLocale = if (isTr) Locale.forLanguageTag("tr-TR") else Locale.US
-            val datePattern = if (isTr) "dd MMM HH:mm" else "MMM dd HH:mm"
-            val dateText = SimpleDateFormat(datePattern, dateLocale).format(Date(report.meta.timestampMs))
+        report?.meta?.let { meta ->
             item {
-                OptiCard {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                AppLocale.t(isTr, "Tarama Bütçesi ve Gizlilik", "Scan Budget & Privacy"),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.ink
-                            )
-                            Text(dateText, style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BentoMetric(AppLocale.t(isTr, "Tarama", "Scan Time"), "${report.meta.scanDurationMs} ms", Modifier.weight(1f))
-                            BentoMetric(AppLocale.t(isTr, "Veritabanı", "Database"), "$dbKb KB", Modifier.weight(1f))
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BentoMetric(
-                                AppLocale.t(isTr, "Erişim", "Access"),
-                                if (report.meta.accessMode.name == "SHIZUKU_READ_ONLY") "Shizuku" else "Normal",
-                                Modifier.weight(1f)
-                            )
-                            BentoMetric(
-                                AppLocale.t(isTr, "Gizlilik", "Privacy"),
-                                AppLocale.t(isTr, "Offline · 0 Servis", "Offline · 0 Services"),
-                                Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Column {
-                MeasurementPicker(isTr, report, busy, onMeasure)
-                if (feedbackMessage != null && feedbackMessage.startsWith("A-B-A"))
-                    Text(feedbackMessage, color = palette.ink, modifier = Modifier.padding(12.dp))
+                val locale = if (isTr) Locale.forLanguageTag("tr-TR") else Locale.US
+                val date = SimpleDateFormat("dd MMM HH:mm", locale).format(Date(meta.timestampMs))
+                val source = if (meta.accessMode == AccessMode.SHIZUKU_READ_ONLY) "Shizuku" else "Android"
+                Text("$date · $source · ${meta.scanDurationMs} ms · ${dbSizeBytes / 1024L} KB",
+                    style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
             }
         }
 
@@ -2057,33 +1714,6 @@ private fun MeasureScreen(
             }
         }
 
-        items(measurements, key = { it.id }) { m ->
-            OptiCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(m.packageName, style = MaterialTheme.typography.labelSmall, color = palette.ink, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                        val isValid = m.verdict == MeasurementVerdict.VALID_IMPROVEMENT
-                        StatusPill(
-                            text = m.verdict.label(isTr),
-                            color = if (isValid) palette.green else palette.red,
-                            bgColor = if (isValid) palette.greenSoft else palette.redSoft
-                        )
-                    }
-                    Text(
-                        AppLocale.t(isTr, "Medyan", "Median") + " · A1:${m.a1MedianMs?.let { "%.1f".format(it) } ?: "-"} · B:${m.bMedianMs?.let { "%.1f".format(it) } ?: "-"} · A2:${m.a2MedianMs?.let { "%.1f".format(it) } ?: "-"} ms",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.inkSecondary
-                    )
-                    Text("IQR A1 / B / A2 · " + m.spreads.joinToString(" / ") { it?.toString() ?: "—" } + " ms",
-                        style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
-                    Text(m.reasons, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
-                }
-            }
-        }
     }
 }
 

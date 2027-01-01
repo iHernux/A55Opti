@@ -80,6 +80,17 @@ class DecisionEngineTest {
         assertEquals(DecisionOutcome.DO_NOTHING_UNCERTAIN, report.decisions.single().outcome)
     }
 
+    @Test fun unsupportedFiltersAreNeitherCompiledNorHealthy() {
+        val pkg = normalPkg("org.reader")
+        for (filter in listOf(ArtFilter.RUN_FROM_APK, ArtFilter.QUICKEN, ArtFilter.UNKNOWN, ArtFilter.MISSING)) {
+            val report = engine.analyze(meta(AccessMode.SHIZUKU_READ_ONLY), listOf(pkg),
+                mapOf(pkg.packageName to PackageArtRecord(pkg.packageName, filter, "unknown", false, emptyList())),
+                emptyMap(), emptyMap())
+            assertEquals(DecisionOutcome.DO_NOTHING_UNCERTAIN, report.decisions.single().outcome)
+            assertFalse(report.isHealthyNoOp)
+        }
+    }
+
     @Test fun partialArtAndNoGainArePackageScoped() {
         val pkg = normalPkg("org.example.reader")
         val missing = normalPkg("org.example.missing", uid = 10500)
@@ -90,6 +101,8 @@ class DecisionEngineTest {
             listOf(item, missing), mapOf(name to PackageArtRecord(name, ArtFilter.VERIFY, "install", false, emptyList())),
             mapOf(name to UsageWindowSummary(name, 120000, 4, 3, 3, nowMs, 0.0, false)), mapOf(name to blocked))
         assertEquals(0, analyze(pkg).candidateCount)
+        assertTrue(analyze(pkg).decisions.single { it.packageName == name }.rationale.contains(
+            AppLocale.t("Güncellenene kadar", "until the next update")))
         val updated = analyze(pkg.copy(versionCode = 11))
         assertEquals(1, updated.missingArtTotal)
         assertEquals(1, updated.candidateCount)
@@ -166,7 +179,9 @@ class DecisionEngineTest {
         assertTrue(report.isHealthyNoOp)
         assertEquals(DecisionOutcome.DO_NOTHING_LOW_USAGE, report.decisions.first { it.packageName == recentPkg.packageName }.outcome)
         assertEquals(DecisionOutcome.DO_NOTHING_LOW_USAGE, report.decisions.first { it.packageName == bgPkg.packageName }.outcome)
-        assertEquals(DecisionOutcome.DO_NOTHING_COOLDOWN, report.decisions.first { it.packageName == cooledPkg.packageName }.outcome)
+        val waiting = report.decisions.first { it.packageName == cooledPkg.packageName }
+        assertEquals(DecisionOutcome.DO_NOTHING_COOLDOWN, waiting.outcome)
+        assertTrue(waiting.rationale.contains(AppLocale.t("1 gün 3 sa", "1 d 3 h")))
 
         // Custom 48h grace window still produces DO_NOTHING_RECENT_UPDATE.
         val strictEngine = DecisionEngine(EngineThresholds(postUpdateCooldownMs = 48L * 60L * 60L * 1000L))
@@ -238,6 +253,8 @@ class DecisionEngineTest {
         assertEquals(241, report.verifySystem)
         assertEquals(15, report.verifyThirdParty)
         assertEquals(0, report.candidateCount)
-        assertTrue(report.isHealthyNoOp)
+        assertEquals(73, report.missingArtTotal)
+        assertTrue(report.decisions.any { it.outcome == DecisionOutcome.DO_NOTHING_UNCERTAIN })
+        assertFalse(report.isHealthyNoOp)
     }
 }

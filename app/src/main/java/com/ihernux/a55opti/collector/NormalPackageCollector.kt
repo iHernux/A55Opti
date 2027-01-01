@@ -209,11 +209,18 @@ class NormalPackageCollector(private val context: Context) {
         val launchesByKey = mutableMapOf<Pair<String, Long>, Int>()
         val observedEventDays = mutableSetOf<Long>()
         val event = UsageEvents.Event()
-        val events = usm.queryEvents(windowStartMs, nowMs)
+        // API 35+ can filter in system_server, before parceling the event history.
+        val events = if (Build.VERSION.SDK_INT >= 35) {
+            val query = android.app.usage.UsageEventsQuery.Builder(windowStartMs, nowMs)
+                .setEventTypes(UsageEvents.Event.ACTIVITY_RESUMED, UsageEvents.Event.ACTIVITY_PAUSED,
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN)
+                .build()
+            usm.queryEvents(query)
+        } else usm.queryEvents(windowStartMs, nowMs)
+        if (events == null) return Triple(emptyList(), emptyMap(), 0)
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             val epochDay = Instant.ofEpochMilli(event.timeStamp).atZone(zone).toLocalDate().toEpochDay()
-            observedEventDays += epochDay
             if (event.eventType == UsageEvents.Event.SCREEN_NON_INTERACTIVE ||
                 event.eventType == UsageEvents.Event.DEVICE_SHUTDOWN) intervals.interrupt()
             if (event.eventType == UsageEvents.Event.ACTIVITY_PAUSED) {
@@ -223,6 +230,7 @@ class NormalPackageCollector(private val context: Context) {
             if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
                 val pkg = event.packageName ?: continue
                 val key = pkg to epochDay
+                observedEventDays += epochDay
                 intervals.resume(key, event.timeStamp)
                 lastUsed[pkg] = maxOf(lastUsed[pkg] ?: 0L, event.timeStamp)
                 launchesByKey[key] = (launchesByKey[key] ?: 0) + 1

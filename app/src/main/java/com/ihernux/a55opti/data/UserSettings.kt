@@ -10,8 +10,9 @@ class UserSettings(context: Context) {
         minForegroundMs14d = prefs.getInt("minutes", 1).coerceIn(0, 120) * 60000L,
         minLaunches14d = prefs.getInt("starts", 1).coerceIn(0, 30)
     )
+    val returnToBlocker get() = prefs.getBoolean("returnToBlocker", false)
     val chargingOnly get() = prefs.getBoolean("charging", true)
-    fun save(days: Int, minutes: Int, starts: Int, charging: Boolean) {
-        prefs.edit().putBoolean("charging", charging).putInt("days", days).putInt("minutes", minutes).putInt("starts", starts).apply()
+    fun save(days: Int, minutes: Int, starts: Int, charging: Boolean, returnAfter: Boolean) {
+        prefs.edit().putBoolean("returnToBlocker", returnAfter).putBoolean("charging", charging).putInt("days", days).putInt("minutes", minutes).putInt("starts", starts).apply()
     }
 }

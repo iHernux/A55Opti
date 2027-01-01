@@ -14,7 +14,7 @@ interface IReadOnlyShellService {
     String dumpHardwareHealth() = 4;
     int readAutoBlockerState() = 5;
     String compilePackageSpeedProfile(String packageName, boolean refresh, ICompileGuard guard) = 6;
-    String runBackgroundDexoptJob(ICompileGuard guard) = 7;
+    // 7 retired. Global maintenance is not exposed.
     String measureAba(String packageName, ICompileGuard guard) = 8;
     int rebootDevice() = 9;
     void destroy() = 16777114;

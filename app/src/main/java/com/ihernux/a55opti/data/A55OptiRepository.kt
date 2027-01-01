@@ -28,7 +28,6 @@ import com.ihernux.a55opti.engine.MeasurementEvaluator
 import com.ihernux.a55opti.engine.MeasurementJsonParser
 import com.ihernux.a55opti.engine.MeasurementVerdict
 import com.ihernux.a55opti.engine.OptimizationEngine
-import com.ihernux.a55opti.engine.OptimizationMode
 import com.ihernux.a55opti.engine.OptimizationProgress
 import com.ihernux.a55opti.engine.OptimizationSummary
 import com.ihernux.a55opti.engine.PackageOptItemResult
@@ -263,7 +262,8 @@ class A55OptiRepository(private val context: Context) {
                 speedTotal = decisions.count { it.artStatus == ArtFilter.SPEED },
                 missingArtTotal = decisions.count { it.artStatus == ArtFilter.MISSING },
                 candidateCount = candidateCount,
-                isHealthyNoOp = (meta.accessMode == AccessMode.SHIZUKU_READ_ONLY && meta.usageAccessGranted && candidateCount == 0),
+                isHealthyNoOp = (meta.accessMode == AccessMode.SHIZUKU_READ_ONLY && meta.usageAccessGranted && candidateCount == 0 &&
+                    decisions.none { it.outcome == DecisionOutcome.DO_NOTHING_UNCERTAIN }),
                 sharedUidGroups = sharedGroups,
                 decisions = decisions
             )
@@ -352,6 +352,9 @@ class A55OptiRepository(private val context: Context) {
 
     @Volatile private var scannedBuilds: Pair<Long, Map<String, com.ihernux.a55opti.engine.RawPackageInfo>>? = null
 
+    fun isLive(report: AnalysisReport?): Boolean =
+        report != null && scannedBuilds?.first == report.meta.timestampMs
+
     private suspend fun compileGuard(pkg: com.ihernux.a55opti.engine.RawPackageInfo? = null): com.ihernux.a55opti.collector.ICompileGuard {
         val power = context.getSystemService(android.os.PowerManager::class.java)
         val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
@@ -369,7 +372,7 @@ class A55OptiRepository(private val context: Context) {
     }
 
     suspend fun measure(report: AnalysisReport, name: String) = withContext(Dispatchers.IO) {
-        check(OptimizationEngine.selectTargets(report, OptimizationMode.SELECTIVE_FAST).any { it.packageName == name })
+        check(OptimizationEngine.selectTargets(report).any { it.packageName == name })
         val pkg = checkNotNull(scannedBuilds?.takeIf { it.first == report.meta.timestampMs }?.second?.get(name)) {
             "Önce yeniden tara."
         }
@@ -388,12 +391,10 @@ class A55OptiRepository(private val context: Context) {
 
     suspend fun runControlledOptimization(
         report: AnalysisReport,
-        mode: OptimizationMode,
-        runBgDexopt: Boolean,
         onProgress: (OptimizationProgress) -> Unit
     ): OptimizationSummary = withContext(Dispatchers.IO) {
         val startedAll = System.currentTimeMillis()
-        val targets = OptimizationEngine.selectTargets(report, mode)
+        val targets = OptimizationEngine.selectTargets(report)
         val guard = compileGuard()
         val versionByPkg = checkNotNull(scannedBuilds?.takeIf { it.first == report.meta.timestampMs }?.second) {
             "Önce yeniden tara."
@@ -403,7 +404,6 @@ class A55OptiRepository(private val context: Context) {
         val classifier = com.ihernux.a55opti.engine.ProtectionClassifier()
         val completed = mutableListOf<PackageOptItemResult>()
         var stoppedByThermal = false
-        var bgRan = false
 
         val connected = shizukuBridge.withService { svc ->
             for ((idx, target) in targets.withIndex()) {
@@ -412,7 +412,6 @@ class A55OptiRepository(private val context: Context) {
 
                 onProgress(
                     OptimizationProgress(
-                        mode = mode,
                         currentIndex = idx + 1,
                         totalCount = targets.size,
                         currentPackage = target.packageName,
@@ -510,7 +509,6 @@ class A55OptiRepository(private val context: Context) {
                 if (compileOut.startsWith("ERR:TIMEOUT")) break
                 onProgress(
                     OptimizationProgress(
-                        mode = mode,
                         currentIndex = idx + 1,
                         totalCount = targets.size,
                         currentPackage = target.packageName,
@@ -522,18 +520,6 @@ class A55OptiRepository(private val context: Context) {
                 )
             }
 
-            if (runBgDexopt && !stoppedByThermal && completed.none { it.outcome == PackageOptOutcome.FAILED }) {
-                val thermalBeforeBg = ShizukuReadOnlyBridge.parseThermalStatus(svc.dumpThermalStatus().orEmpty())
-                val tempBeforeBg = collector.readBatteryTemperatureC()
-                if (OptimizationEngine.isThermalSafe(thermalBeforeBg, tempBeforeBg)) {
-                    onProgress(OptimizationProgress(mode, targets.size, targets.size, null, null,
-                        tempBeforeBg, thermalBeforeBg, completed.toList()))
-                    val out = svc.runBackgroundDexoptJob(guard).orEmpty()
-                    bgRan = OptimizationEngine.jobFinished(out)
-                } else {
-                    stoppedByThermal = true
-                }
-            }
             true
         }
         check(connected == true) {
@@ -541,12 +527,10 @@ class A55OptiRepository(private val context: Context) {
         }
 
         OptimizationSummary(
-            mode = mode,
             totalTargets = targets.size,
             verifiedCompiled = completed.count { it.outcome == PackageOptOutcome.COMPILED_VERIFIED },
             noTransitionCount = completed.count { it.outcome == PackageOptOutcome.NO_TRANSITION },
             stoppedByThermal = stoppedByThermal,
-            bgDexoptRan = bgRan,
             totalDurationMs = (System.currentTimeMillis() - startedAll).coerceAtLeast(1L),
             items = completed
         )

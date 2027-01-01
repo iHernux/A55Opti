@@ -1,19 +1,27 @@
 # A55Opti
 
-Selective, measurement-driven Android ART (`speed-profile`) optimizer and inspector built for Samsung Galaxy A55 (One UI). Designed as a transparent, low-overhead alternative to blind bulk recompilation — with zero root, zero Knox tampering, zero `INTERNET` permission, and zero background services.
+Selective, measurement-driven Android ART (`speed-profile`) optimizer and inspector built for Samsung Galaxy A55 (One UI). Designed as a transparent, low-overhead alternative to blind bulk recompilation — with zero root, zero Knox tampering, zero `INTERNET` permission, and no scheduled background work.
 
-<p align="center">
-  <img src="docs/screenshots/optimize.png" alt="A55Opti Optimize Screen" width="31%" />
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/apps-split.png" alt="A55Opti Apps Split Verify Filter" width="31%" />
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/measure.png" alt="A55Opti Measure and Hardware Health" width="31%" />
+## 0.9.0 · Reading a scan
+
+Use **Optimize → Scan apps** to read current package states. A scan only reads system data and refreshes the local report. When targets are available, **Optimize** becomes the primary action. A failed scan preserves the previous list for inspection and disables compilation until a fresh scan succeeds.
+
+Open a result row or go to **Apps**. Combine **Decision** with **ART** to see, for example, protected apps with a primary `verify` APK. Search by name, package or UID. Split verification is independent of the base APK. The install profile filter is a subset of `speed-profile`. Missing records and unsupported states never count as verified improvements.
+
+Open **Settings** using the wrench for eligibility, charging, language and the optional Auto Blocker shortcut. The shortcut opens Samsung settings. The app does not change Knox or Auto Blocker settings.
+
+<p>
+  <img src="docs/screenshots/preview-090-scan.png" width="30%" alt="Selective optimization with two sample candidates">
+  <img src="docs/screenshots/preview-090-apps.png" width="30%" alt="Protected packages filtered by verify status">
+  <img src="docs/screenshots/preview-090-settings.png" width="30%" alt="Settings dialog on a narrow display">
 </p>
+
+Android 17 test renders with sample packages. The settings preview uses a 320 dp display with text scaled to 130%.
 
 ## Highlights
 
 - **Offline-first & minimal footprint:** No `INTERNET` permission, `allowBackup="false"`, no `WorkManager`, no RAM cleaner, no fake booster routines (R8 release builds).
-- **Separate scan and optimization controls.** Launching the app starts a read-only scan. Permission changes during a scan trigger a refresh after it finishes. Incomplete ART dumps are rejected. Scan Apps runs independently of Optimize, which requires eligible targets. A count of zero means no eligible targets were found.
+- **Separate scan and optimization controls.** Launching the app starts a read-only scan. Permission changes during a scan trigger a refresh after it finishes. A timed-out or entirely unusable ART dump blocks the scan. Missing individual records remain unknown. Scan Apps runs independently of Optimize, which requires eligible targets. A count of zero means no eligible targets were found.
 - **Two access modes:**
   - **Normal mode:** Inventories installed packages, shared UID groups, dynamic protections, and rolling 14-day foreground usage (`PACKAGE_USAGE_STATS`). Unavailable ART metrics appear as `--`.
   - **Optional Shizuku mode:** Uses a strictly allowlisted AIDL `UserService` (`IReadOnlyShellService.aidl`) to read `dexopt` status, `thermalservice`, live SystemUI `gfxinfo`, hardware health telemetry, and Auto Blocker state (`rampart_main_switch_enabled`), and to run controlled selective `cmd package compile -m speed-profile <pkg>` or user-confirmed `svc power reboot`.
@@ -21,8 +29,8 @@ Selective, measurement-driven Android ART (`speed-profile`) optimizer and inspec
 - **Two compilation paths.** Eligible `verify` packages use `speed-profile`. Eligible `speed-profile` packages with `install` or `install-dm` request a forced profile refresh. Android chooses the actual profiles and may fall back to verification. A reason is evidence of how ART was invoked, not proof of which profile was used or a speed gain.
 - **Auto Blocker & post-reboot handoff:** Displays current Auto Blocker state (via Shizuku), jumps straight to Samsung's Auto Blocker screen (`com.samsung.android.rampart/.ui.MainSettingActivity`), and optionally returns there after optimization — or posts a single one-shot notification (plus an in-app banner) after a confirmed reboot so you can re-enable Auto Blocker in one tap.
 - **Unthemed original app icons:** Loads icons directly from each app's own APK resources (`getResourcesForApplication`) and renders `AdaptiveIconDrawable` layers directly so custom Theme Park icon packs do not override app icons inside A55Opti.
-- **Built-in filter guides & A-B-A import:** Each filter chip explains what it means right inside the app. External A-B-A JSON measurements remain available collapsed under **Measure**.
-- **Bilingual UI (System Auto + Manual):** Automatically follows your device language (Turkish on Turkish devices, English everywhere else) and includes a compact `Auto | TR | EN` switcher in the top-right header of the **Measure** tab for instant live switching without restart.
+- **Measurement.** The A-B-A test and saved per-package results appear first. The SystemUI card reports a snapshot of all recorded frames. It cannot attribute a stall specifically to Quick Panel.
+- **Android 17 / One UI 9.** On API 35 and above, a [filtered UsageEventsQuery](https://developer.android.com/reference/android/app/usage/UsageEventsQuery.Builder) limits the fetched event types. Older devices use the compatible event stream. Android controls [ART profile selection](https://source.android.com/docs/core/runtime/configure/art-service).
 - **OLED Karbon & Liquid Glass UI:** Jetpack Compose interface with edge-to-edge system bars, `dev.chrisbanes.haze:haze:1.6.10` + Android 13+ AGSL refraction floating bottom bar, 60-tick precision ring, and expandable per-app ART details.
 
 ## Permissions
@@ -52,21 +60,17 @@ Requires JDK 17 and Android SDK (`compileSdk 36`, `minSdk 29`).
 
 The release APK is written to `app/build/outputs/apk/release/app-release.apk`.
 
-## License
-
-Licensed under the [Apache License 2.0](LICENSE).
-
-## 2 · Scan and signing safeguards
-Missing individual ART records stay unknown. A failed protection query stops work. Compile requires a fresh scan and checks the live UID, version and update time. Only a literal Job finished. line confirms background completion.
+## Scan and signing safeguards
+Missing individual ART records stay unknown. A failed protection query stops work. Compile requires a fresh scan and checks the live UID, version and update time.
 
 Set A55_RELEASE_STORE_FILE (absolute path outside Git), A55_RELEASE_STORE_PASSWORD, A55_RELEASE_KEY_ALIAS and A55_RELEASE_KEY_PASSWORD via environment or private ~/.gradle/gradle.properties. Keep the key backed up. Previously debug-signed installs cannot be upgraded in place with a different key.
 
-## 3 · Power and memory
-Maintenance follows the same eligibility rules. The global Android job and automatic reboot prompt are removed from the workflow. Settings defaults to charging only. Thermal status 3+, battery at 40 °C or missing temperature stops compilation. During a long command a guard checks every second. Terminating the client cannot guarantee cancellation of work already delegated to ART. A55Opti switches wireless debugging back off after a scan or optimization if it enabled it in this process.
+## Power and memory
+Only the selective compile command is available. The global maintenance job and automatic reboot prompt have been removed. Settings defaults to charging only. Thermal status 3+, battery at 40 °C or missing temperature stops compilation. During a long command a guard checks every second. Terminating the client cannot guarantee cancellation of work already delegated to ART. A55Opti switches wireless debugging back off after a scan or optimization if it enabled it in this process.
 
 Restart advice requires sustained memory PSI (some ≥5% or full ≥2%, both 10 and 60 seconds) and SystemUI jank (≥1000 frames, ≥12% janky or p99 ≥150 ms). These are provisional thresholds. Frame history can predate pressure. Swap use is informational.
 
-## 4 · On-device A-B-A
+## On-device A-B-A
 1. Enable Usage Access and authorize Shizuku. Plug in, unlock and scan under Optimize. Test **before** optimizing.
 2. Under Measure → A-B-A → Choose app select an eligible launcher app, save open work and confirm. Leave the device idle. Each of the 33 accepted launches force-stops the target. Screen timeout is temporarily extended and checked on restoration. The service attempts to return to A55Opti even after failure.
 3. Each phase forces `pm compile -m <filter> -f <package>` and checks primary base APK state before and after sampling. A1 and A2 use verify. B uses speed-profile. A completed test **leaves verify**, even for a previously compiled app. Interruption may leave the last filter. If the service dies, check your display timeout manually.
@@ -87,3 +91,7 @@ Allow one second after force-stop. Discard WARM or HOT restarts and retry up to 
 
 ## 0.8.5 · Worker cleanup
 Use the [Shizuku destroy transaction](https://github.com/RikkaApps/Shizuku-API/blob/master/demo/src/main/aidl/rikka/shizuku/demo/IUserService.aidl) so unbinding terminates the shell worker after each session.
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).

@@ -106,6 +106,15 @@ class MeasurementEvaluatorTest {
         val noisy = run.copy(treatmentB = run.treatmentB.copy(
             launchTimesMs = listOf(800,400,400,400,400,600,600,800,800,800,800)))
         assertEquals(MeasurementVerdict.INVALID_INCONSISTENT_CONTROL, evaluator.evaluate(noisy).verdict)
+        val device = run.copy(
+            baselineA1 = run.baselineA1.copy(launchTimesMs = listOf(749,496,496,314,352,540,306,576,338,528,499)),
+            treatmentB = run.treatmentB.copy(launchTimesMs = listOf(414,262,374,282,316,357,384,286,352,367,376)),
+            controlA2 = run.controlA2.copy(launchTimesMs = listOf(651,520,488,675,491,481,523,464,498,508,499)))
+        val observed = evaluator.evaluate(device)
+        assertEquals(MeasurementVerdict.INVALID_INCONSISTENT_CONTROL, observed.verdict)
+        assertEquals(190.0, observed.a1Stats.iqrMs!!, 0.01)
+        assertEquals(141.5, observed.deltaMs!!, 0.01)
+        assertFalse(observed.shouldTriggerCooldown)
         assertFalse(result.shouldTriggerCooldown)
         assertTrue((result.deltaMs ?: 0.0) >= 50.0)
         assertTrue((result.deltaPct ?: 0.0) >= 8.0)

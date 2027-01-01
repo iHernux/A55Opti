@@ -84,9 +84,6 @@ class ReadOnlyShellService : IReadOnlyShellService.Stub() {
         )
     }
 
-    override fun runBackgroundDexoptJob(guard: ICompileGuard): String =
-        BoundedCommand.run(listOf("cmd", "package", "bg-dexopt-job"), 180000L, guard::safe)
-
     @Synchronized
     override fun measureAba(packageName: String, guard: ICompileGuard): String {
         if (!OptimizationEngine.validatePackageName(packageName)) return "ERR:INVALID_PKG"

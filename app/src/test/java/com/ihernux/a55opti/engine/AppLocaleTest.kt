@@ -46,7 +46,7 @@ class AppLocaleTest {
             systemUiPssMb = 400,
             systemUiSwapPssMb = 270
         )
-        val advice = RebootAdvisor.evaluate(hw, systemUiGfx = null, bgDexoptRan = false, isTr = false)
+        val advice = RebootAdvisor.evaluate(hw, systemUiGfx = null, isTr = false)
         assertEquals(RebootVerdict.NOT_NEEDED, advice.verdict)
         assertEquals("Not needed", advice.verdict.label(isTr = false))
         assertTrue(advice.summaryTr.contains("Insufficient evidence for restart"))

@@ -6,6 +6,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OptimizationEngineTest {
+    @Test fun protectionAndArtFiltersAreIndependent() {
+        val protected = decision("org.reader", DecisionOutcome.DO_NOTHING_PROTECTED)
+        val profile = protected.copy(artStatus = ArtFilter.SPEED_PROFILE, artReason = "install-dm", hasVerifySplit = true)
+        val query = PackageQuery(DecisionOutcome.DO_NOTHING_PROTECTED, ArtView.VERIFY, "READER")
+        assertTrue(query.matches(protected))
+        assertFalse(query.matches(profile))
+        assertFalse(query.matches(protected.copy(outcome = DecisionOutcome.CANDIDATE)))
+        assertTrue(query.copy(art = ArtView.INSTALL).matches(profile))
+        assertTrue(query.copy(art = ArtView.SPLIT).matches(profile))
+        assertFalse(query.copy(text = "unknown").matches(protected))
+        assertTrue(query.copy(text = protected.uid.toString()).matches(protected))
+    }
+
     @Test fun powerSourceAndStatusMustAgree() {
         assertTrue(OptimizationEngine.isCharging(1, 2))
         assertTrue(OptimizationEngine.isCharging(2, 5))
@@ -99,7 +112,7 @@ class OptimizationEngineTest {
     }
 
     @Test
-    fun selectsStrictTargetsByModeAndRespectsAllProtections() {
+    fun selectsOnlyEligibleTargetsAndRespectsAllProtections() {
         val report = reportOf(
             listOf(
                 decision("org.app.candidate", DecisionOutcome.CANDIDATE),
@@ -113,13 +126,8 @@ class OptimizationEngineTest {
             )
         )
 
-        val fast = OptimizationEngine.selectTargets(report, OptimizationMode.SELECTIVE_FAST).map { it.packageName }
+        val fast = OptimizationEngine.selectTargets(report).map { it.packageName }
         assertEquals(listOf("org.app.candidate"), fast)
 
-        val maintenance = OptimizationEngine.selectTargets(report, OptimizationMode.UPDATE_MAINTENANCE).map { it.packageName }
-        assertEquals(
-            listOf("org.app.candidate"),
-            maintenance
-        )
     }
 }
