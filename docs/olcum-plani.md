@@ -44,10 +44,27 @@ Tarama hızını yalnızca eski ve yeni sürümleri aynı koşullarda karşıla�
 
 | Aşama | Doğrulama | Cihazda kalan |
 | --- | --- | --- |
-| Süre | Eski hesap aynı 144 saniyeyi 288 saniye saydı. Aynı girdide yeni hesap 144 saniye verdi. Güncelleme, gece yarısı, çakışma, kesinti ve aynı taramanın tekrarı sınandı. | Güncelleme sonrası gerçek kullanım aralıklarıyla karşılaştır. |
+| Süre | Eski hesap aynı 144 saniyeyi 288 saniye saydı. Aynı girdide yeni hesap 144 saniye verdi. Güncelleme, gece yarısı, çakışma, kesinti ve aynı taramanın tekrarı sınandı. | A55 üzerinde beş oturum tek güne doğru yazıldı. |
 | Test trafiği | 33 ve 39 açılışlık olay kayıtları adaylık üretmedi. Hedef dışı kullanım korundu. Android 17 yerel testinde yarım kalan kayıt kapandı. | Gerçek test öncesi ve sonrası günlük sayaçları karşılaştır. |
 | Kararlar | Güncelleme günü, yeni sürüm, eksik erişim, korumalar, bekleme, atlama, süre aşımı ve kısmi bakım senaryoları test edildi. | İlk doğal uygulama ve sistem güncellemesinde yeniden doğrula. |
 | Fayda ölçümü | Android 17 yerel testinde kabuk komutları taklit edildi. 33 başlatmalı A-B-A, 22 başlatmalı gözlem, iptal ve başlangıç filtresi uyuşmazlığında zaman aşımı ayarı geri geldi. Örnekler hız kazancını kanıtlamaz. | Uygun ve güvenle kapatılabilen bir hedefte iki bağımsız ölçüm bekleniyor. |
-| Sonuç ekranı | Art arda iki tam taramada aday değişikliklerini, ART durumlarını ve karar nedenlerini karşılaştıran görünüm eklendi. Tarama sürelerine kayıt maliyeti de dahil. | Aynı telefon koşullarında taramayı tekrarla. Önceki sürümün kayıt süresi ölçüme dahil değildi. |
+| Sonuç ekranı | Art arda iki tam taramada aday değişikliklerini, ART durumlarını ve karar nedenlerini karşılaştıran görünüm eklendi. Tarama sürelerine kayıt maliyeti de dahil. | İki tarama tamamlandı. Önceki sürümün kayıt süresi ölçüme dahil değildi. |
 
-**Canlı kontrol sırası** — Önce sürüm, imza ve Shizuku erişimini doğrula. Aynı koşullarda iki tarama çalıştır. Derleme yapmadan önce birincil filtreyi Android kayıtlarıyla karşılaştır. Yalnızca doğal adayda ölçüm yap. İlk ve son pil sıcaklığını, termal durumunu, uygulama sürümünü, ART durumunu ve ekran süresini kaydet. Kullanıcı ekranını geri getir. Sistem güncellemesini ya da aday çıkmasını zorlama.
+**Tekrar kontrol sırası** — Önce sürüm, imza ve Shizuku erişimini doğrula. Aynı koşullarda iki tarama çalıştır. Derleme yapmadan önce birincil filtreyi Android kayıtlarıyla karşılaştır. Yalnızca doğal adayda ölçüm yap. İlk ve son pil sıcaklığını, termal durumunu, uygulama sürümünü, ART durumunu ve ekran süresini kaydet. Kullanıcı ekranını geri getir. Sistem güncellemesini ya da aday çıkmasını zorlama.
+
+### 1 Ocak 2027 · Galaxy A55 5G canlı kontrolü
+
+SM-A556E üzerinde 0.11.0'dan 0.12.0'a (21) veri silmeden geçildi. İmza eşleşti. Veritabanı sürüm 5 bütünlük kontrolünü geçti. Önceki ölçüm ve ayarlar korundu. Telefonun ekran süresi 20 dakika olarak kaldı.
+
+| Ölçüt | 0.11.0 | 0.12.0 ilk tarama | 0.12.0 tekrar |
+| --- | ---: | ---: | ---: |
+| Tarama süresi (ms) | 10941 | 4967 | 4986 |
+| Okunan paket | 575 | 575 | 575 |
+| Aday | 0 | 0 | 0 |
+
+Yeni iki taramada 575 paketin ön plan süreleri, birincil filtreleri ve kararları aynı kaldı. Eski sürümle kıyaslandığında 91 süre farklıydı. Hiçbir aday kararı değişmedi. Önceki sürümün süre kapsamı ve önbellek koşulları farklı olabileceğinden buradan hız artışı çıkarılamaz.
+
+- 502 ART filtresi ve nedeni Android dökümüyle eşleşti. Kalan 73 pakette iki tarafta da birincil kayıt yoktu.
+- Daha önce iki güne yazılan örnek uygulamanın 144718 ms süresi tek günde ve beş giriş olarak kaydedildi.
+- 465 korunan, 98 derlenmiş, 10 düşük kullanımlı ve 2 bekleyen paket vardı. Sistem bakımında bekleyen hedef yoktu.
+- Gerçek cihazda doğal uygun hedef çıkmadı. A-B-A veya önce/sonra testi başlatılmadı. Yeni bir sistem güncellemesi de yaşanmadı. Dolayısıyla açılış kazancı ve gerçek sistem güncellemesi sonrası bakım henüz kanıtlanmış değil. Uygun hedef veya güncelleme geldiğinde yukarıdaki koşullu testler geçerlidir.
