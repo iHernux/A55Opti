@@ -220,8 +220,8 @@ private enum class AppFilter(
     ),
     CANDIDATE(
         "Aday", "Candidates",
-        "Kullanılan veya yeni güncellenmiş, korumasız ve ham (verify) uygulamalar; asıl optimizasyon hedefi.",
-        "Used or recently updated unprotected apps still in verify state; primary optimization targets."
+        "Kullanım eşiğini geçen verify veya kurulum profilli uygulamalar.",
+        "Verify and install-profile apps meeting usage thresholds."
     ),
     SPLIT_VERIFY(
         "Split verify", "Split verify",
@@ -536,6 +536,11 @@ private fun A55OptiApp(
         )
     }
 
+    var showPolicy by remember { mutableStateOf(false) }
+    if (showPolicy) PolicyDialog(repository.settings, isTr, { showPolicy = false }) {
+        showPolicy = false
+        runScanOnly()
+    }
     if (showMaintenanceDialog) {
         val maintenanceTargets = report?.let {
             OptimizationEngine.selectTargets(it, OptimizationMode.UPDATE_MAINTENANCE).size
@@ -642,6 +647,7 @@ private fun A55OptiApp(
                     onPrepareWirelessShizuku = onPrepareWirelessShizuku,
                     onOptimizeCandidates = { runOptimizeOnly(OptimizationMode.SELECTIVE_FAST, false) },
                     onRescan = { runScanOnly() },
+                    onSettings = { showPolicy = true },
                     onOpenMaintenance = { includeBgDexopt = false; showMaintenanceDialog = true },
                     onOpenRebootDialog = { showRebootDialog = true },
                     onOpenAllApps = { activeTab = AppTab.APPS }
@@ -709,6 +715,7 @@ private fun OptimizeScreen(
     onPrepareWirelessShizuku: () -> Unit,
     onOptimizeCandidates: () -> Unit,
     onRescan: () -> Unit,
+    onSettings: () -> Unit,
     onOpenMaintenance: () -> Unit,
     onOpenRebootDialog: () -> Unit,
     onOpenAllApps: () -> Unit
@@ -961,6 +968,11 @@ private fun OptimizeScreen(
                     onClick = onOptimizeCandidates,
                     enabled = !isBusy && ready && scannedArt && usageGranted && count > 0,
                     leadingIcon = OptiIcons.Bolt
+                )
+                OptiSecondaryButton(
+                    text = AppLocale.t(isTr, "Ayarlar", "Settings"),
+                    onClick = onSettings, enabled = !isBusy, leadingIcon = OptiIcons.Wrench,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 if (!ready) {
                     val needsPermission = shizukuStatus is ShizukuStatus.PermissionRequired

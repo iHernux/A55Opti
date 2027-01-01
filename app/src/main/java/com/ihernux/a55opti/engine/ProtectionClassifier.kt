@@ -72,7 +72,7 @@ class ProtectionClassifier(
         if (sharedUidCount > 1) {
             reasons += ProtectionReason.SHARED_UID_GROUP
         }
-        if (pkg.isLauncherOrHome || name in criticalSystemPackages || isKnoxOrSecurity(name) || name in extraProtectedPackages) {
+        if (name == "com.ihernux.a55opti" || pkg.isLauncherOrHome || name in criticalSystemPackages || isKnoxOrSecurity(name) || name in extraProtectedPackages) {
             reasons += ProtectionReason.LAUNCHER_OR_CRITICAL
         }
         if (isSys && !pkg.hasLaunchIntent) {

@@ -80,6 +80,21 @@ class DecisionEngineTest {
         assertEquals(DecisionOutcome.DO_NOTHING_UNCERTAIN, report.decisions.single().outcome)
     }
 
+    @Test fun refreshRequiresPostUpdateDaysAndNeverIncludesSelf() {
+        fun check(name: String, days: Int, reason: String, used: Long = nowMs): Int {
+            val pkg = normalPkg(name)
+            return engine.analyze(meta(AccessMode.SHIZUKU_READ_ONLY), listOf(pkg),
+                mapOf(name to PackageArtRecord(name, ArtFilter.SPEED_PROFILE, reason, false, emptyList())),
+                mapOf(name to UsageWindowSummary(name, 120000, 5, days, 5, used, 0.0, false)),
+                emptyMap()).candidateCount
+        }
+        assertEquals(1, check("org.reader", 3, "install-dm"))
+        assertEquals(0, check("org.reader", 2, "install"))
+        assertEquals(0, check("org.reader", 5, "cmdline"))
+        assertEquals(0, check("org.reader", 5, "install", 1L))
+        assertEquals(0, check("com.ihernux.a55opti", 5, "install"))
+    }
+
     @Test
     fun eligibleThirdPartyVerifyBecomesCandidate() {
         val pkg = normalPkg("org.example.reader")
@@ -131,9 +146,9 @@ class DecisionEngineTest {
             usageSummaries = usageMap,
             cooldowns = cooldowns
         )
-        assertEquals(1, report.candidateCount)
-        assertFalse(report.isHealthyNoOp)
-        assertEquals(DecisionOutcome.CANDIDATE, report.decisions.first { it.packageName == recentPkg.packageName }.outcome)
+        assertEquals(0, report.candidateCount)
+        assertTrue(report.isHealthyNoOp)
+        assertEquals(DecisionOutcome.DO_NOTHING_LOW_USAGE, report.decisions.first { it.packageName == recentPkg.packageName }.outcome)
         assertEquals(DecisionOutcome.DO_NOTHING_LOW_USAGE, report.decisions.first { it.packageName == bgPkg.packageName }.outcome)
         assertEquals(DecisionOutcome.DO_NOTHING_COOLDOWN, report.decisions.first { it.packageName == cooledPkg.packageName }.outcome)
 

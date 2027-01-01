@@ -6,6 +6,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DexoptParserTest {
+    @Test fun installedProfileAndLocalCompileAreDifferent() {
+        for (reason in listOf("install", "install-dm", "bg-dexopt", "cmdline", "first-boot")) {
+            val raw = "Dexopt state:\n  [org.reader]\n    path: /data/app/org.reader/base.apk\n" +
+                "      arm64: [status=speed-profile] [reason=$reason] [primary-abi]"
+            val record = DexoptParser.parse(raw).getValue("org.reader")
+            assertEquals(reason, record.basePrimaryReason)
+            assertEquals(ArtFilter.SPEED_PROFILE, record.basePrimaryStatus)
+            assertEquals(reason.startsWith("install"), isInstallProfile(record.basePrimaryStatus, record.basePrimaryReason))
+        }
+    }
+
 
     @Test
     fun parsesBaseAndSplitApksCorrectly() {

@@ -1,5 +1,8 @@
 package com.ihernux.a55opti.engine
 
+fun isInstallProfile(filter: ArtFilter, reason: String) =
+    filter == ArtFilter.SPEED_PROFILE && reason in setOf("install", "install-dm")
+
 enum class OptimizationMode(val labelTr: String, val labelEn: String) {
     SELECTIVE_FAST("Akıllı Seçici", "Smart Selective"),
     UPDATE_MAINTENANCE("Büyük Güncelleme Bakımı", "Update Maintenance");
@@ -52,7 +55,7 @@ object OptimizationEngine {
     private val VALID_PACKAGE_RE = Regex("^[a-zA-Z0-9_.]+$")
 
     fun validatePackageName(packageName: String): Boolean =
-        packageName.isNotEmpty() && packageName.length <= 255 && VALID_PACKAGE_RE.matches(packageName)
+        packageName != "com.ihernux.a55opti" && packageName.isNotEmpty() && packageName.length <= 255 && VALID_PACKAGE_RE.matches(packageName)
 
     fun canVerifyResult(output: String, after: ArtFilter): Boolean =
         output.lineSequence().any { it.trim() == "Success" } &&
@@ -77,7 +80,7 @@ object OptimizationEngine {
         OptimizationMode.SELECTIVE_FAST -> report.decisions.filter {
             it.outcome == DecisionOutcome.CANDIDATE &&
                 it.protectionReasons.isEmpty() &&
-                it.artStatus == ArtFilter.VERIFY &&
+                (it.artStatus == ArtFilter.VERIFY || isInstallProfile(it.artStatus, it.artReason)) &&
                 validatePackageName(it.packageName)
         }
         OptimizationMode.UPDATE_MAINTENANCE -> report.decisions.filter {

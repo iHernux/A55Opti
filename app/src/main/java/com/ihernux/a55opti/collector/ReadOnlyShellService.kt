@@ -74,11 +74,12 @@ class ReadOnlyShellService : IReadOnlyShellService.Stub() {
         }
     }
 
-    override fun compilePackageSpeedProfile(packageName: String?): String {
+    override fun compilePackageSpeedProfile(packageName: String?, refresh: Boolean): String {
         val pkg = packageName?.trim().orEmpty()
         if (!OptimizationEngine.validatePackageName(pkg)) return "ERR:INVALID_PKG"
         return runFixedCommand(
-            listOf("cmd", "package", "compile", "-m", "speed-profile", pkg),
+            listOf("cmd", "package", "compile", "-m", "speed-profile") +
+                (if (refresh) listOf("-f", pkg) else listOf(pkg)),
             timeoutSeconds = 60L
         )
     }

@@ -63,7 +63,7 @@ class OptimizationEngineTest {
     @Test
     fun validatesSafePackageNamesOnly() {
         assertTrue(OptimizationEngine.validatePackageName("com.android.chrome"))
-        assertTrue(OptimizationEngine.validatePackageName("com.ihernux.a55opti"))
+        assertFalse(OptimizationEngine.validatePackageName("com.ihernux.a55opti"))
         assertFalse(OptimizationEngine.validatePackageName(""))
         assertFalse(OptimizationEngine.validatePackageName("com.evil;rm -rf /"))
         assertFalse(OptimizationEngine.validatePackageName("com.bad package"))

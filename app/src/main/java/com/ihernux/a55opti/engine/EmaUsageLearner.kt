@@ -71,7 +71,7 @@ object EmaUsageLearner {
             packageName = packageName,
             foregroundMs14d = fgMs,
             launchCountObserved = launches,
-            observedForegroundDays = inWindow.size,
+            observedForegroundDays = inWindow.count { it.foregroundMs > 0 },
             observedLaunchDays = observedLaunchDays.coerceAtLeast(0),
             lastTimeUsedMs = lastTimeUsedMs,
             emaDailyForegroundMs = ema,

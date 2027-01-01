@@ -179,7 +179,8 @@ class DecisionEngine(
             )
         }
 
-        if (artStatus != ArtFilter.VERIFY) {
+        val refresh = isInstallProfile(artStatus, artReason)
+        if (artStatus != ArtFilter.VERIFY && !refresh) {
             val reasonPart = if (artReason.isNotBlank()) " ($artReason)" else ""
             return Triple(
                 DecisionOutcome.DO_NOTHING_ALREADY_OPTIMIZED,
@@ -217,107 +218,27 @@ class DecisionEngine(
             )
         }
 
-        val isRecentlyUpdatedLauncher = pkg.hasLaunchIntent &&
-            lastChangedMs > 0L &&
-            thresholds.recentUpdateEligibleWindowMs > 0L &&
-            (nowMs - lastChangedMs) <= thresholds.recentUpdateEligibleWindowMs
-        if (isRecentlyUpdatedLauncher) {
-            val usageBoost = if (usage != null) {
-                min(20.0, (usage.foregroundMs14d.toDouble() / (30.0 * 60_000.0)) * 20.0)
-            } else {
-                0.0
-            }
-            val score = ((80.0 + usageBoost) * 10.0).toInt() / 10.0
-            return Triple(
-                DecisionOutcome.CANDIDATE,
-                score,
-                AppLocale.t(
-                    "Yakın zamanda güncellendi ve ham (verify) durumda; optimize edilmeye hazır.",
-                    "Recently updated and in verify state; ready to optimize."
-                )
-            )
+        val days = usage?.observedForegroundDays ?: 0
+        val needed = thresholds.minForegroundDays
+        if (usage == null || days < needed || usage.foregroundMs14d < thresholds.minForegroundMs14d ||
+            (usage.launchCountObserved ?: 0) < thresholds.minLaunches14d ||
+            (refresh && usage.lastTimeUsedMs <= lastChangedMs)) {
+            val minutes = thresholds.minForegroundMs14d / 60000
+            return Triple(DecisionOutcome.DO_NOTHING_LOW_USAGE, 0.0, AppLocale.t(
+                "Son 14 günde güncelleme sonrası $days/$needed gün. En az $minutes dk ve ${thresholds.minLaunches14d} açılış gerekli.",
+                "$days/$needed days after update in the last 14 days. Requires $minutes min and ${thresholds.minLaunches14d} launches."))
         }
-
-        if (usage == null) {
-            return Triple(
-                DecisionOutcome.DO_NOTHING_UNCERTAIN,
-                0.0,
-                AppLocale.t(
-                    "Ön plan kullanım özeti yok; eksik gözlem sıfır sayılmadığı için bekleniyor.",
-                    "No foreground usage summary yet; missing observation is not treated as zero."
-                )
-            )
-        }
-
-        val launches = usage.launchCountObserved
-        val bgSuffix = if (usage.backgroundWarning) {
-            AppLocale.t(
-                " (Arka plan tüketim uyarısı tek başına derleme gerekçesi değildir.)",
-                " (Background warning alone is not a compile trigger.)"
-            )
-        } else {
-            ""
-        }
-
-        if (usage.foregroundMs14d < thresholds.minForegroundMs14d) {
-            val min = usage.foregroundMs14d / 60_000L
-            val threshMin = thresholds.minForegroundMs14d / 60_000L
-            return Triple(
-                DecisionOutcome.DO_NOTHING_LOW_USAGE,
-                0.0,
-                AppLocale.t(
-                    "Son 14 günde ön plan kullanımı düşük ($min dk < $threshMin dk).$bgSuffix",
-                    "Low 14-day foreground usage ($min min < $threshMin min).$bgSuffix"
-                )
-            )
-        }
-
-        if (launches == null || usage.observedLaunchDays < thresholds.minObservedLaunchDays) {
-            return Triple(
-                DecisionOutcome.DO_NOTHING_UNCERTAIN,
-                0.0,
-                AppLocale.t(
-                    "Açılış sayısı penceresi yetersiz (${usage.observedLaunchDays} gün); ölçüm belirsiz.$bgSuffix",
-                    "Insufficient launch observation window (${usage.observedLaunchDays}d); uncertain.$bgSuffix"
-                )
-            )
-        }
-
-        if (launches < thresholds.minLaunches14d) {
-            return Triple(
-                DecisionOutcome.DO_NOTHING_LOW_USAGE,
-                0.0,
-                AppLocale.t(
-                    "Gözlemlenen açılış sayısı düşük ($launches < ${thresholds.minLaunches14d}).$bgSuffix",
-                    "Low observed launch count ($launches < ${thresholds.minLaunches14d}).$bgSuffix"
-                )
-            )
-        }
-
         if (uncertainty > thresholds.maxUncertaintyForCandidate) {
-            return Triple(
-                DecisionOutcome.DO_NOTHING_UNCERTAIN,
-                0.0,
-                AppLocale.t(
-                    "Belirsizlik eşik üstünde (${"%.2f".format(uncertainty)} > ${thresholds.maxUncertaintyForCandidate}).",
-                    "Uncertainty above threshold (${"%.2f".format(uncertainty)} > ${thresholds.maxUncertaintyForCandidate})."
-                )
-            )
+            return Triple(DecisionOutcome.DO_NOTHING_UNCERTAIN, 0.0,
+                AppLocale.t("Kullanım verisi yetersiz.", "Usage evidence incomplete."))
         }
-
-        val fgScore = min(1.0, usage.foregroundMs14d.toDouble() / (60.0 * 60_000.0))
-        val launchScore = min(1.0, launches.toDouble() / 20.0)
-        val emaScore = min(1.0, usage.emaDailyForegroundMs / (10.0 * 60_000.0))
-        val score = ((fgScore * 0.45) + (launchScore * 0.30) + (emaScore * 0.25)) * (1.0 - uncertainty * 0.4) * 100.0
-
-        return Triple(
-            DecisionOutcome.CANDIDATE,
-            (score * 10.0).toInt() / 10.0,
-            AppLocale.t(
-                "Verify adayı: 14g ${usage.foregroundMs14d / 60_000L} dk, $launches açılış (${usage.observedLaunchDays}g pencere).$bgSuffix",
-                "Verify candidate: 14d ${usage.foregroundMs14d / 60_000L} min, $launches launches (${usage.observedLaunchDays}d window).$bgSuffix"
-            )
-        )
+        val score = min(100.0, days * 5.0 + usage.foregroundMs14d / 60000.0)
+        val detail = if (refresh) AppLocale.t(
+            "Kurulum profili ($artReason). Yerel profil varsa yenilenecek.",
+            "Install profile ($artReason). Refresh with local data if available.")
+        else AppLocale.t("verify durumunda, derleme adayı.", "Currently verify, eligible to compile.")
+        return Triple(DecisionOutcome.CANDIDATE, score,
+            AppLocale.t("$days gün kullanıldı. $detail", "Used on $days days. $detail"))
     }
 
     private fun isCooldownActive(

@@ -32,7 +32,7 @@ class ShizukuReadOnlyBridge(private val context: Context) {
             .daemon(false)
             .processNameSuffix("opti_shell")
             .debuggable(false)
-            .version(5)
+            .version(6)
     }
 
     fun getStatus(): ShizukuStatus {

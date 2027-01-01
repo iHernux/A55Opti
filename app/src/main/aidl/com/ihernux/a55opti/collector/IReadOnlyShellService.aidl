@@ -11,7 +11,7 @@ interface IReadOnlyShellService {
     String dumpSystemUiGfxInfo();
     String dumpHardwareHealth();
     int readAutoBlockerState();
-    String compilePackageSpeedProfile(String packageName);
+    String compilePackageSpeedProfile(String packageName, boolean refresh);
     String runBackgroundDexoptJob();
     int rebootDevice();
     void destroy();

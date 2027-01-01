@@ -7,6 +7,7 @@ import com.ihernux.a55opti.collector.NormalPackageCollector
 import com.ihernux.a55opti.collector.ShizukuReadOnlyBridge
 import com.ihernux.a55opti.collector.ShizukuStatus
 import com.ihernux.a55opti.engine.WorkProgress
+import com.ihernux.a55opti.engine.isInstallProfile
 import com.ihernux.a55opti.engine.AccessMode
 import com.ihernux.a55opti.engine.AnalysisReport
 import com.ihernux.a55opti.engine.AppLocale
@@ -73,8 +74,9 @@ class A55OptiRepository(private val context: Context) {
     private val dbHelper = A55OptiDatabase(context.applicationContext)
     private val collector = NormalPackageCollector(context.applicationContext)
     val shizukuBridge = ShizukuReadOnlyBridge(context.applicationContext)
-    private val thresholds = EngineThresholds()
-    private val engine = DecisionEngine(thresholds)
+    val settings = UserSettings(context)
+    private val thresholds get() = settings.thresholds()
+    private val engine get() = DecisionEngine(thresholds)
     private val evaluator = MeasurementEvaluator(thresholds)
 
     fun hasUsageAccess(): Boolean = collector.hasUsageAccess()
@@ -146,17 +148,22 @@ class A55OptiRepository(private val context: Context) {
         mergeDailyLedger(db, normal.dailyEntries)
 
         val todayEpochDay = Instant.ofEpochMilli(startedAtMs).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
-        val allLedger = loadLedgerWindow(db, todayEpochDay - 30L)
+        val allLedger = loadLedgerWindow(db, todayEpochDay - 14L).groupBy { it.packageName }
+        val policy = thresholds
         val usageSummaries = normal.packages.associate { pkg ->
             pkg.packageName to EmaUsageLearner.summarizeWindow(
                 packageName = pkg.packageName,
-                ledgerEntries = allLedger,
+                // Daily totals cannot distinguish usage before an update on the same day.
+                ledgerEntries = allLedger[pkg.packageName].orEmpty().filter {
+                    it.epochDay > Instant.ofEpochMilli(maxOf(pkg.lastUpdateTimeMs, pkg.firstInstallTimeMs))
+                        .atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+                },
                 todayEpochDay = todayEpochDay,
                 windowDays = 14,
                 observedLaunchDays = normal.observedLaunchDays,
                 lastTimeUsedMs = normal.lastUsedByPackage[pkg.packageName] ?: 0L,
                 backgroundWarning = false,
-                alpha = thresholds.emaAlpha
+                alpha = policy.emaAlpha
             )
         }
 
@@ -385,18 +392,22 @@ class A55OptiRepository(private val context: Context) {
                 }
 
                 val pkg = versionByPkg[target.packageName]
-                val before = DexoptParser.parse(svc.dumpSinglePackageDexopt(target.packageName).orEmpty())[target.packageName]?.basePrimaryStatus
+                val prior = DexoptParser.parse(svc.dumpSinglePackageDexopt(target.packageName).orEmpty())[target.packageName]
+                val before = prior?.basePrimaryStatus
+                val refresh = isInstallProfile(target.artStatus, target.artReason)
                 if (pkg == null || pkg.uid != target.uid || pkg.lastUpdateTimeMs > report.meta.timestampMs ||
-                    classifier.classify(pkg, uidCounts.getValue(pkg.uid)).isNotEmpty() || before != ArtFilter.VERIFY) {
+                    classifier.classify(pkg, uidCounts.getValue(pkg.uid)).isNotEmpty() || before != target.artStatus || prior.basePrimaryReason != target.artReason ||
+                    (!refresh && before != ArtFilter.VERIFY)) {
                     completed += PackageOptItemResult(target.packageName, target.label, target.artStatus,
                         before ?: ArtFilter.MISSING, PackageOptOutcome.FAILED, 0L,
                         AppLocale.t("Durum değişti veya okunamadı. Yeniden tara.", "State changed or unavailable. Rescan."))
                     continue
                 }
                 val t0 = System.currentTimeMillis()
-                val compileOut = svc.compilePackageSpeedProfile(target.packageName).orEmpty()
+                val compileOut = svc.compilePackageSpeedProfile(target.packageName, refresh).orEmpty()
                 val afterRaw = svc.dumpSinglePackageDexopt(target.packageName).orEmpty()
-                val afterStatus = DexoptParser.parse(afterRaw)[target.packageName]?.basePrimaryStatus
+                val after = DexoptParser.parse(afterRaw)[target.packageName]
+                val afterStatus = after?.basePrimaryStatus
                     ?: ArtFilter.MISSING
                 val dur = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
 
@@ -410,14 +421,14 @@ class A55OptiRepository(private val context: Context) {
                         durationMs = dur,
                         detail = compileOut.take(120) + " (ART: ${afterStatus.raw})"
                     )
-                    afterStatus != target.artStatus && afterStatus == ArtFilter.SPEED_PROFILE -> PackageOptItemResult(
+                    afterStatus == ArtFilter.SPEED_PROFILE && (!refresh || after?.basePrimaryReason == "cmdline") -> PackageOptItemResult(
                         packageName = target.packageName,
                         label = target.label,
                         beforeStatus = target.artStatus,
                         afterStatus = afterStatus,
                         outcome = PackageOptOutcome.COMPILED_VERIFIED,
                         durationMs = dur,
-                        detail = "${target.artStatus.raw} -> ${afterStatus.raw}"
+                        detail = "${target.artStatus.raw} (${target.artReason}) → ${afterStatus.raw} (${after?.basePrimaryReason})"
                     )
                     else -> {
                         val pkgMeta = versionByPkg[target.packageName]
