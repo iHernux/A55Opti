@@ -1,3 +1,7 @@
+# 0.8.5
+
+Use the [Shizuku destroy transaction](https://github.com/RikkaApps/Shizuku-API/blob/master/demo/src/main/aidl/rikka/shizuku/demo/IUserService.aidl) so unbinding terminates the shell worker after each session.
+
 # 0.8.4
 
 Allow one second after force-stop. Discard WARM or HOT restarts and retry up to twice per phase. Only 33 COLD starts qualify, including warmups.

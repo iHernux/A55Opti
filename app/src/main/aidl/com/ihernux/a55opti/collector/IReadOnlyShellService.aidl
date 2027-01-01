@@ -7,15 +7,15 @@ import com.ihernux.a55opti.collector.ICompileGuard;
  * Rasgele komut dizisi alan metod yoktur; yalniz sabit denetimli islemler vardir.
  */
 interface IReadOnlyShellService {
-    String dumpPackageDexopt();
-    String dumpSinglePackageDexopt(String packageName);
-    String dumpThermalStatus();
-    String dumpSystemUiGfxInfo();
-    String dumpHardwareHealth();
-    int readAutoBlockerState();
-    String compilePackageSpeedProfile(String packageName, boolean refresh, ICompileGuard guard);
-    String runBackgroundDexoptJob(ICompileGuard guard);
-    String measureAba(String packageName, ICompileGuard guard);
-    int rebootDevice();
-    void destroy();
+    String dumpPackageDexopt() = 0;
+    String dumpSinglePackageDexopt(String packageName) = 1;
+    String dumpThermalStatus() = 2;
+    String dumpSystemUiGfxInfo() = 3;
+    String dumpHardwareHealth() = 4;
+    int readAutoBlockerState() = 5;
+    String compilePackageSpeedProfile(String packageName, boolean refresh, ICompileGuard guard) = 6;
+    String runBackgroundDexoptJob(ICompileGuard guard) = 7;
+    String measureAba(String packageName, ICompileGuard guard) = 8;
+    int rebootDevice() = 9;
+    void destroy() = 16777114;
 }
