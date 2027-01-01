@@ -1,5 +1,7 @@
 # 0.12.0
 
+- Show differences between comparable scans, usage evidence and separate timings. Include persistence in total scan time.
+- Offer a separately confirmed before/after observation for install profiles. Never use that observation to infer causality or block a build. High-variance null results also require a retest.
 - Count completed foreground intervals from the exact app update time. Split at local midnight and merge overlapping activities. Ignore ambiguous daily totals instead of adding them to event time. Database v5 preserves historical reports and settings, with a separate per-build usage cache.
 - Record on-device measurement windows before starting the test. Exclude the target during warm-ups, retries, failures and cancellations. After process death, the first scan closes the uncertain interval. Existing measurements without a start timestamp cannot be precisely subtracted.
 - Only offer A-B-A for eligible verify builds. Observe the original A1 state without forcing a compile. Leave installation profiles intact during measurement selection.

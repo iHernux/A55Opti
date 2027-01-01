@@ -45,6 +45,27 @@ class MeasurementEvaluator(
         // 2. Fiili ART gecisi dogrulamasi (Sound Assistant ornegi)
         val target = input.treatmentB.targetFilter
         val actual = input.treatmentB.actualFilterAfter
+        if (input.observation) {
+            val before = input.baselineA1
+            val ok = before.targetFilter == ArtFilter.SPEED_PROFILE &&
+                before.actualFilterAfter == ArtFilter.SPEED_PROFILE &&
+                isInstallProfile(ArtFilter.SPEED_PROFILE, before.actualReasonAfter.orEmpty()) &&
+                target == ArtFilter.SPEED_PROFILE && actual == target && input.treatmentB.actualReasonAfter == "cmdline"
+            val enough = listOf(before, input.treatmentB).all { phase ->
+                !phase.warmupAlreadyExcluded && phase.launchTimesMs.size == thresholds.minSamplesPerPhase + 1 &&
+                    phase.launchTimesMs.all { it in 1..60000 }
+            }
+            val verdict = when {
+                !ok -> MeasurementVerdict.INVALID_NO_ART_TRANSITION
+                !enough -> MeasurementVerdict.INVALID_INSUFFICIENT_SAMPLES
+                else -> MeasurementVerdict.OBSERVED
+            }
+            reasons += AppLocale.t(
+                "Kurulum profili karşılaştırması. Geri dönüş kontrolü yok. Tek başına kazanç kanıtı sayılmaz.",
+                "Install profile comparison without a return control. This alone cannot establish a gain.")
+            return MeasurementEvaluation(input.packageName, verdict, a1Stats, bStats, a2Stats,
+                null, null, reasons, false, null)
+        }
         val controls = listOf(input.baselineA1, input.controlA2)
         if (controls.any { it.targetFilter != ArtFilter.VERIFY || it.actualFilterAfter != ArtFilter.VERIFY } ||
             target !in setOf(ArtFilter.SPEED_PROFILE, ArtFilter.SPEED)) {
@@ -129,7 +150,8 @@ class MeasurementEvaluator(
         val meetsThresholds = deltaMs >= thresholds.minImprovementMs && deltaPct >= thresholds.minImprovementPct
 
         val noise = maxOf(a1Stats.iqrMs!!, bStats.iqrMs!!, a2Stats.iqrMs!!)
-        if (meetsThresholds && deltaMs <= noise) {
+        val required = maxOf(thresholds.minImprovementMs, refMs * thresholds.minImprovementPct / 100.0)
+        if ((meetsThresholds && deltaMs <= noise) || (!meetsThresholds && noise >= required)) {
             return MeasurementEvaluation(input.packageName, MeasurementVerdict.INVALID_INCONSISTENT_CONTROL,
                 a1Stats, bStats, a2Stats, deltaMs, deltaPct, listOf(AppLocale.t(
                     "Fark ${fmt(deltaMs)} ms, en yüksek IQR ${fmt(noise)} ms. Daha sakin koşullarda tekrarla.", "Gain ${fmt(deltaMs)} ms, largest IQR ${fmt(noise)} ms. Repeat in quieter conditions.")),

@@ -2,7 +2,11 @@
 
 Selective, measurement-driven Android ART (`speed-profile`) optimizer and inspector built for Samsung Galaxy A55 (One UI). Designed as a transparent, low-overhead alternative to blind bulk recompilation — with zero root, zero Knox tampering, zero `INTERNET` permission, and no scheduled background work.
 
-## 0.11.0 · Post-update maintenance
+## 0.12.0 · Scan changes and evidence
+
+Open **Optimize → Candidate changes** after two comparable scans to review additions, removals and changes in the ART state of eligible apps. Each line shows the previous decision and filter alongside the current reason. The section stays hidden if eligibility is unchanged. The **Apps** details distinguish recorded sessions, partial observations, daily fallback and missing time. **Measure** reports package/usage and Shizuku durations in parallel, plus analysis and storage time. The total includes persistence in this version, so older scan durations are not directly comparable.
+
+## Post-update maintenance
 
 The first successful Shizuku scan with usage access records a local baseline. Launch the app and scan again after an update. No boot job runs and nothing compiles automatically. A normal reboot or an individual app update alone cannot trigger maintenance.
 
@@ -106,12 +110,16 @@ Completed activity intervals are combined per package and split at local midnigh
 
 The v5 event cache is separate from pre-upgrade daily totals, keyed by package, UID, version, install/update time and time zone. Previous reports and measurements remain available. On-device test windows are recorded before the first force-stop. After an interruption without a recorded end, the next scan conservatively excludes the target until that scan. Older test records without precise boundaries are not subtracted by guessing.
 
+## Install profile observation
+
+The cold launch picker offers an explicitly confirmed before/after test for eligible installation profiles. It records the original speed-profile first, then requests a forced refresh and verifies a cmdline result. Each phase uses a warmup and ten cold launches, with at most two retries. Save your work before testing. The original profile cannot be restored. The result is descriptive only and never changes cooldowns or counts as proof of benefit. No verify reset is performed in this mode.
+
 ## On-device A-B-A
 1. Enable Usage Access and authorize Shizuku. Plug in, unlock and scan under Optimize. Test **before** optimizing.
-2. Under Measure → A-B-A → Choose app select an eligible verify launcher app, save open work and confirm. Leave the device idle. Each of the 33 accepted launches force-stops the target. Screen timeout is temporarily extended and checked on restoration. The service attempts to return to A55Opti even after failure.
+2. Under Measure → Cold launch test → Choose app select an eligible verify launcher app, save open work and confirm. Leave the device idle. Each of the 33 accepted launches force-stops the target. Screen timeout is temporarily extended and checked on restoration. The service attempts to return to A55Opti even after failure.
 3. A1 verifies the existing primary APK filter without recompiling. B forces speed-profile and A2 forces verify. Each phase checks its filter before and after sampling. A completed test **leaves verify**. Interruptions may leave the last filter. If the service dies, check your display timeout manually. A-B-A never resets an existing installation profile to create an artificial baseline.
 4. Each phase discards one warmup and records ten COLD launches from `am start -W`. Results under Measure show per-package TotalTime medians and interquartile ranges (IQR) in milliseconds. These measure launch time, not full content loading. JSON imports must include the warmup.
-5. B must beat the faster control by ≥8% and ≥50 ms and exceed the largest phase IQR. Over 25% control drift or a qualifying gain lost in noise calls for a retest. A valid speed-profile run below threshold excludes that build until updated. After a gain, rescan and use Optimize to apply the profile. Android may decline profile compilation. A filter change alone establishes no benefit.
+5. B must beat the faster control by ≥8% and ≥50 ms and exceed the largest phase IQR. Over 25% control drift, a qualifying gain lost in noise, or a subthreshold result whose IQR reaches the required gain calls for a retest. A valid speed-profile run below threshold excludes that build until updated. After a gain, rescan and use Optimize to apply the profile. Android may decline profile compilation. A filter change alone establishes no benefit.
 
 ## 0.8.1 · Usage timing
 When daily foreground time is missing or zero, completed same-day resume/pause intervals fill the gap. Existing positive totals are never added twice.

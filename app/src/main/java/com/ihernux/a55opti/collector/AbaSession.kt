@@ -56,7 +56,7 @@ internal class AbaSession(
             .put("discardedRestarts", retries).put("actualReasonAfter", actual.reason).put("launchTimesMs", times)
     }
 
-    fun run(): String {
+    fun run(observeInstall: Boolean = false): String {
         check(guard.ready()) { "Paket, şarj veya ısı kontrolü başarısız." }
         // Force-stop may exclude the target from implicit launcher resolution.
         val resolved = command("cmd", "package", "resolve-activity", "--brief", "--user", "current",
@@ -68,11 +68,15 @@ internal class AbaSession(
             .put("screenTimeoutTestMs", extended)
         try {
             writeTimeout(extended)
-            val initial = state("verify")
+            val original = if (observeInstall) "speed-profile" else "verify"
+            val initial = state(original)
+            if (observeInstall) check(initial.reason in setOf("install", "install-dm")) { "Kurulum profili değişti." }
             data.put("originalFilter", initial.status.raw).put("originalReason", initial.reason)
-            data.put("baselineA1", phase("verify", component, compile = false))
+            data.put("observation", observeInstall)
+            data.put("baselineA1", phase(original, component, compile = false))
+            check(state(original).reason == initial.reason) { "Ölçüm sırasında ART durumu değişti." }
             data.put("treatmentB", phase("speed-profile", component))
-            data.put("controlA2", phase("verify", component))
+            if (!observeInstall) data.put("controlA2", phase("verify", component))
             check(guard.ready()) { "Paket değişti." }
         } finally {
             try {

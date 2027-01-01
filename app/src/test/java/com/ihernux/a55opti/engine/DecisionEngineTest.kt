@@ -182,6 +182,31 @@ class DecisionEngineTest {
         assertEquals(DecisionOutcome.DO_NOTHING_COOLDOWN, outcome(blocked = true))
     }
 
+    @Test fun updateDayReplayAdmitsOnlyUsageAfterUpdate() {
+        val name = "org.reader"
+        val start = nowMs - 3_600_000L
+        val pkg = normalPkg(name, lastUpdateMs = start)
+        val zone = java.time.ZoneId.of("Europe/Istanbul")
+        val day = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().toEpochDay()
+        val timeline = UsageTimeline(zone, start - 86_400_000, nowMs, mapOf(name to start))
+        repeat(10) { i ->
+            val time = start + 60_000L * i
+            timeline.resume(name,"activity",time)
+            timeline.interrupt(time + 30_000)
+        }
+        val observed = timeline.finish(emptyList())
+        fun decide(rows: List<DailyUsageEntry>): DecisionOutcome {
+            val usage = EmaUsageLearner.summarizeWindow(name, rows, day, 14, observed.observedDays,
+                observed.lastUse.getValue(name), false, 0.25)
+            return engine.analyze(meta(AccessMode.SHIZUKU_READ_ONLY), listOf(pkg),
+                mapOf(name to PackageArtRecord(name,ArtFilter.VERIFY,"install",false,emptyList())),
+                mapOf(name to usage), emptyMap()).decisions.single().outcome
+        }
+        val changeDay = java.time.Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toEpochDay()
+        assertEquals(DecisionOutcome.DO_NOTHING_LOW_USAGE, decide(observed.entries.filter { it.epochDay > changeDay }))
+        assertEquals(DecisionOutcome.CANDIDATE, decide(observed.entries))
+    }
+
     @Test fun partialArtAndNoGainArePackageScoped() {
         val pkg = normalPkg("org.example.reader")
         val missing = normalPkg("org.example.missing", uid = 10500)

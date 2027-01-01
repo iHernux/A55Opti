@@ -39,3 +39,15 @@ A-B-A başlamadan önce paketi, sürümü ve başlangıç zamanını yerel olara
 Önce küçük bir tarama farkı özeti ekle. Hangi paket neden aday oldu, neden listeden çıktı, ne kadar güvenilir kullanım verisi var ve derleme sonrası filtre değişti mi göster. Mevcut sonuç ekranını kullan. Sürekli çalışan servis ekleme.
 
 Tarama hızını yalnızca eski ve yeni sürümleri aynı koşullarda karşılaştırarak değerlendir. Gerekirse paket, kullanım, Shizuku ve veritabanı sürelerini ayrı ölç. Korunan paketlerde gerçek kullanım ve ölçülebilir fırsat yoksa kapsamı genişletme. Root, Knox değişikliği, toplu zorla derleme ve otomatik yeniden başlatma kapsam dışı.
+
+## 0.12.0 doğrulama kaydı
+
+| Aşama | Doğrulama | Cihazda kalan |
+| --- | --- | --- |
+| Süre | Eski hesap aynı 144 saniyeyi 288 saniye saydı. Aynı girdide yeni hesap 144 saniye verdi. Güncelleme, gece yarısı, çakışma, kesinti ve aynı taramanın tekrarı sınandı. | Güncelleme sonrası gerçek kullanım aralıklarıyla karşılaştır. |
+| Test trafiği | 33 ve 39 açılışlık olay kayıtları adaylık üretmedi. Hedef dışı kullanım korundu. Android 17 yerel testinde yarım kalan kayıt kapandı. | Gerçek test öncesi ve sonrası günlük sayaçları karşılaştır. |
+| Kararlar | Güncelleme günü, yeni sürüm, eksik erişim, korumalar, bekleme, atlama, süre aşımı ve kısmi bakım senaryoları test edildi. | İlk doğal uygulama ve sistem güncellemesinde yeniden doğrula. |
+| Fayda ölçümü | Android 17 yerel testinde kabuk komutları taklit edildi. 33 başlatmalı A-B-A, 22 başlatmalı gözlem, iptal ve başlangıç filtresi uyuşmazlığında zaman aşımı ayarı geri geldi. Örnekler hız kazancını kanıtlamaz. | Uygun ve güvenle kapatılabilen bir hedefte iki bağımsız ölçüm bekleniyor. |
+| Sonuç ekranı | Art arda iki tam taramada aday değişikliklerini, ART durumlarını ve karar nedenlerini karşılaştıran görünüm eklendi. Tarama sürelerine kayıt maliyeti de dahil. | Aynı telefon koşullarında taramayı tekrarla. Önceki sürümün kayıt süresi ölçüme dahil değildi. |
+
+**Canlı kontrol sırası** — Önce sürüm, imza ve Shizuku erişimini doğrula. Aynı koşullarda iki tarama çalıştır. Derleme yapmadan önce birincil filtreyi Android kayıtlarıyla karşılaştır. Yalnızca doğal adayda ölçüm yap. İlk ve son pil sıcaklığını, termal durumunu, uygulama sürümünü, ART durumunu ve ekran süresini kaydet. Kullanıcı ekranını geri getir. Sistem güncellemesini ya da aday çıkmasını zorlama.

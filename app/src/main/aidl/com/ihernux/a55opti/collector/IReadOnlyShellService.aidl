@@ -17,5 +17,6 @@ interface IReadOnlyShellService {
     // 7 retired. Global maintenance is not exposed.
     String measureAba(String packageName, ICompileGuard guard) = 8;
     int rebootDevice() = 9;
+    String observeInstallProfile(String packageName, ICompileGuard guard) = 10;
     void destroy() = 16777114;
 }

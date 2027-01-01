@@ -94,6 +94,16 @@ class ReadOnlyShellService : IReadOnlyShellService.Stub() {
         }
     }
 
+    @Synchronized
+    override fun observeInstallProfile(packageName: String, guard: ICompileGuard): String {
+        if (!OptimizationEngine.validatePackageName(packageName)) return "ERR:INVALID_PKG"
+        return try {
+            AbaSession(packageName, guard, ::dumpSinglePackageDexopt).run(observeInstall = true)
+        } catch (e: Exception) {
+            "ERR:" + (e.message ?: "Ölçüm durdu").take(220)
+        }
+    }
+
     override fun rebootDevice(): Int {
         val out = runFixedCommand(listOf("svc", "power", "reboot"), timeoutSeconds = 5L)
         return if (out.startsWith("ERR:")) -1 else 0

@@ -103,6 +103,20 @@ class MeasurementEvaluatorTest {
             assertEquals(MeasurementVerdict.INVALID_NO_ART_TRANSITION, evaluator.evaluate(bad).verdict)
             assertFalse(evaluator.evaluate(bad).shouldTriggerCooldown)
         }
+        val observational = run.copy(observation = true,
+            baselineA1 = run.baselineA1.copy(targetFilter = ArtFilter.SPEED_PROFILE,
+                actualFilterAfter = ArtFilter.SPEED_PROFILE, actualReasonAfter = "install-dm"),
+            controlA2 = MeasurementPhase("Unavailable", ArtFilter.MISSING, null, null, emptyList()))
+        val beforeAfter = evaluator.evaluate(observational)
+        assertEquals(MeasurementVerdict.OBSERVED, beforeAfter.verdict)
+        assertFalse(beforeAfter.shouldTriggerCooldown)
+        assertEquals(null, beforeAfter.deltaPct)
+        assertEquals(0,beforeAfter.a2Stats.sampleCount)
+        val malformed = observational.copy(treatmentB = run.treatmentB.copy(warmupAlreadyExcluded = true))
+        assertEquals(MeasurementVerdict.INVALID_INSUFFICIENT_SAMPLES, evaluator.evaluate(malformed).verdict)
+        val unchanged = observational.copy(treatmentB = run.treatmentB.copy(actualReasonAfter = "install-dm"))
+        assertEquals(MeasurementVerdict.INVALID_NO_ART_TRANSITION, evaluator.evaluate(unchanged).verdict)
+        assertFalse(evaluator.evaluate(unchanged).shouldTriggerCooldown)
         val noisy = run.copy(treatmentB = run.treatmentB.copy(
             launchTimesMs = listOf(800,400,400,400,400,600,600,800,800,800,800)))
         assertEquals(MeasurementVerdict.INVALID_INCONSISTENT_CONTROL, evaluator.evaluate(noisy).verdict)
@@ -135,6 +149,10 @@ class MeasurementEvaluatorTest {
             controlA2 = MeasurementPhase("A2", ArtFilter.VERIFY, ArtFilter.VERIFY, "cmdline", listOf(828, 765, 770, 760, 750, 768, 765, 770, 760, 750, 768))
         )
         val result = evaluator.evaluate(run)
+        val variable = evaluator.evaluate(run.copy(treatmentB = run.treatmentB.copy(
+            launchTimesMs = listOf(720,500,500,500,500,720,720,900,900,900,900))))
+        assertEquals(MeasurementVerdict.INVALID_INCONSISTENT_CONTROL, variable.verdict)
+        assertFalse(variable.shouldTriggerCooldown)
         assertEquals(MeasurementVerdict.VALID_NO_GAIN, result.verdict)
         assertTrue(result.shouldTriggerCooldown)
         assertEquals(CooldownReason.NO_GAIN, result.cooldownReason)

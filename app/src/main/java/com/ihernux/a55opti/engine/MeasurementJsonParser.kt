@@ -28,7 +28,10 @@ object MeasurementJsonParser {
             returnedToPriorApp = root.optBoolean("returnedToPriorApp", false),
             baselineA1 = parsePhase(root.getJSONObject("baselineA1"), "A1"),
             treatmentB = parsePhase(root.getJSONObject("treatmentB"), "B"),
-            controlA2 = parsePhase(root.getJSONObject("controlA2"), "A2")
+            controlA2 = if (root.optBoolean("observation", false))
+                MeasurementPhase("Unavailable", ArtFilter.MISSING, null, null, emptyList())
+                else parsePhase(root.getJSONObject("controlA2"), "A2"),
+            observation = root.optBoolean("observation", false)
         )
     }
 

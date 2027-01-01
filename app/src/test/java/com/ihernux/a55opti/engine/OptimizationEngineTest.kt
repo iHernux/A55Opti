@@ -6,6 +6,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OptimizationEngineTest {
+    @Test fun scanDeltaAndProfileProtection() {
+        val low = decision("org.example.reader", DecisionOutcome.DO_NOTHING_LOW_USAGE)
+        val ready = low.copy(outcome = DecisionOutcome.CANDIDATE)
+        val compiled = ready.copy(artStatus = ArtFilter.SPEED_PROFILE, artReason = "install-dm")
+        val done = compiled.copy(artReason = "cmdline", outcome = DecisionOutcome.DO_NOTHING_ALREADY_OPTIMIZED)
+        assertTrue(compareScans(emptyList(),listOf(ready)).isEmpty())
+        assertTrue(compareScans(listOf(ready),listOf(ready)).isEmpty())
+        assertEquals(ready,compareScans(listOf(low),listOf(ready)).single().after)
+        assertEquals(compiled,compareScans(listOf(compiled),listOf(done)).single().before)
+        assertTrue(OptimizationEngine.measurementTargets(reportOf(listOf(compiled))).isEmpty())
+        assertEquals(ready,OptimizationEngine.measurementTargets(reportOf(listOf(ready))).single())
+    }
+
     @Test fun protectionAndArtFiltersAreIndependent() {
         val protected = decision("org.reader", DecisionOutcome.DO_NOTHING_PROTECTED)
         val profile = protected.copy(artStatus = ArtFilter.SPEED_PROFILE, artReason = "install-dm", hasVerifySplit = true)

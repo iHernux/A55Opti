@@ -207,7 +207,9 @@ data class AnalysisReport(
     val isHealthyNoOp: Boolean,
     val sharedUidGroups: List<SharedUidGroupSummary>,
     val decisions: List<DecisionRecord>,
-    val updateReview: UpdateReview? = null
+    val updateReview: UpdateReview? = null,
+    val changes: List<ScanChange> = emptyList(),
+    val timing: ScanTiming? = null
 )
 
 data class MeasurementPhase(
@@ -231,10 +233,12 @@ data class MeasurementRunInput(
     val returnedToPriorApp: Boolean,
     val baselineA1: MeasurementPhase,
     val treatmentB: MeasurementPhase,
-    val controlA2: MeasurementPhase
+    val controlA2: MeasurementPhase,
+    val observation: Boolean = false
 )
 
 enum class MeasurementVerdict(val labelTr: String, val labelEn: String) {
+    OBSERVED("Önce / sonra", "Before / after"),
     VALID_IMPROVEMENT("Geçerli İyileşme", "Valid Improvement"),
     VALID_NO_GAIN("Geçerli · Kazanç Yok", "Valid · No Gain"),
     INVALID_NO_ART_TRANSITION("Geçersiz · ART Geçmedi", "Invalid · No ART Transition"),

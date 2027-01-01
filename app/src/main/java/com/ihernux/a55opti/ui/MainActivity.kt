@@ -540,7 +540,7 @@ private fun A55OptiApp(
                             isBusy = true
                             scope.launch {
                                 try {
-                                    statusNote = "$name · A-B-A"
+                                    statusNote = "$name · " + AppLocale.t(isTr, "Ölçülüyor", "Measuring")
                                     val result = repository.measure(current, name)
                                     measurements = repository.loadMeasurements()
                                     statusNote = "$name · " + result.verdict.label(isTr)
@@ -837,6 +837,7 @@ private fun OptimizeScreen(
             }
         }
         if (report != null && live && !isBusy && !isNormalOnly && usageGranted) {
+            if (report.changes.isNotEmpty()) item { ScanChangesCard(report.changes, isTr) }
             item { DecisionBreakdown(report, isTr, onOpenAllApps) }
         }
 
@@ -984,7 +985,7 @@ private fun OptimizeScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        item.detail,
+                                        "${item.beforeStatus.raw} → ${item.afterStatus.raw} · ${item.detail}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.inkSecondary,
                                         maxLines = 1,
@@ -1385,18 +1386,8 @@ private fun AppDecisionCard(
                         Text("UID " + item.uid + " · " + shared.filter { it != item.packageName }.joinToString(", "),
                             style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
                     }
-                    val detailText = if (item.protectionReasons.isNotEmpty()) {
-                        val list = item.protectionReasons.joinToString(", ") { it.label(isTr) }
-                        AppLocale.t(
-                            isTr,
-                            "Sert koruma nedeniyle dokunulmuyor: $list.",
-                            "Skipped due to hard protection: $list."
-                        )
-                    } else {
-                        item.rationale
-                    }
                     Text(
-                        detailText,
+                        item.rationale,
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
@@ -1474,7 +1465,7 @@ private fun MeasureScreen(
                         Text(m.packageName, style = MaterialTheme.typography.labelSmall, color = palette.ink, modifier = Modifier.weight(1f).padding(end = 8.dp))
                         val (fg, bg) = when (m.verdict) {
                             MeasurementVerdict.VALID_IMPROVEMENT -> palette.green to palette.greenSoft
-                            MeasurementVerdict.VALID_NO_GAIN -> palette.inkSecondary to palette.surfaceSubtle
+                            MeasurementVerdict.OBSERVED, MeasurementVerdict.VALID_NO_GAIN -> palette.inkSecondary to palette.surfaceSubtle
                             MeasurementVerdict.INVALID_INCONSISTENT_CONTROL -> palette.amber to palette.amberSoft
                             else -> palette.red to palette.redSoft
                         }
@@ -1483,6 +1474,13 @@ private fun MeasureScreen(
                             color = fg, bgColor = bg
                         )
                     }
+                    if (m.verdict == MeasurementVerdict.OBSERVED) {
+                        val medians = listOf(m.a1MedianMs, m.bMedianMs).joinToString(" → ") { it?.let { n -> "%.1f".format(n) } ?: "—" }
+                        Text(AppLocale.t(isTr, "Medyan", "Median") + " · $medians ms",
+                            style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
+                        Text("IQR · " + m.spreads.take(2).joinToString(" → ") + " ms",
+                            style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
+                    } else {
                     Text(
                         AppLocale.t(isTr, "Medyan", "Median") + " · A1:${m.a1MedianMs?.let { "%.1f".format(it) } ?: "-"} · B:${m.bMedianMs?.let { "%.1f".format(it) } ?: "-"} · A2:${m.a2MedianMs?.let { "%.1f".format(it) } ?: "-"} ms",
                         style = MaterialTheme.typography.labelSmall,
@@ -1490,6 +1488,7 @@ private fun MeasureScreen(
                     )
                     Text("IQR A1 / B / A2 · " + m.spreads.joinToString(" / ") { it?.toString() ?: "—" } + " ms",
                         style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
+                    }
                     Text(m.reasons, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
                 }
             }
@@ -1643,6 +1642,12 @@ private fun MeasureScreen(
                 val locale = if (isTr) Locale.forLanguageTag("tr-TR") else Locale.US
                 val date = SimpleDateFormat("dd MMM HH:mm", locale).format(Date(meta.timestampMs))
                 val source = if (meta.accessMode == AccessMode.SHIZUKU_READ_ONLY) "Shizuku" else "Android"
+                report.timing?.let { t ->
+                    Text(AppLocale.t(isTr,
+                        "Paralel okuma · Paketler ve kullanım ${t.inventoryMs} ms · Shizuku ${t.artMs} ms\nAnaliz ${t.analysisMs} ms · Kayıt ${t.persistenceMs} ms",
+                        "Parallel reads · Packages and usage ${t.inventoryMs} ms · Shizuku ${t.artMs} ms\nAnalysis ${t.analysisMs} ms · Save ${t.persistenceMs} ms"),
+                        style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
+                }
                 Text("$date · $source · ${meta.scanDurationMs} ms · ${dbSizeBytes / 1024L} KB",
                     style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
             }

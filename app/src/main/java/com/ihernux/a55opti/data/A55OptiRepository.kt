@@ -89,6 +89,7 @@ class A55OptiRepository(private val context: Context) {
     suspend fun runReadOnlyScan(onPhase: (ScanPhase) -> Unit = {}): AnalysisReport = withContext(Dispatchers.IO) {
         scannedBuilds = null
         val startedAtMs = System.currentTimeMillis()
+        val clock = android.os.SystemClock.elapsedRealtime()
         val db = dbHelper.writableDatabase
         val shizukuReady = shizukuBridge.getStatus() == ShizukuStatus.Ready
         val exclusions = TestWindows.read(db, startedAtMs)
@@ -96,23 +97,30 @@ class A55OptiRepository(private val context: Context) {
         val stamp = if (shizukuReady) updates.current() else null
         val lookback = if (stamp != null) previous?.window(stamp, startedAtMs)?.days ?: 14 else 14
         onPhase(ScanPhase.PACKAGES)
-        val (normal, shizukuDump) = coroutineScope {
+        val (inventoryResult, artResult) = coroutineScope {
             val normalDef = async {
-                collector.collect(startedAtMs, lookback, exclusions) { done, total ->
+                val start = android.os.SystemClock.elapsedRealtime()
+                val data = collector.collect(startedAtMs, lookback, exclusions) { done, total ->
                     onPhase(ScanPhase("$done / $total paket okundu", "$done / $total packages read", WorkProgress(done, total)))
                 }
+                data to (android.os.SystemClock.elapsedRealtime() - start)
             }
             val shizukuDef = async {
-                if (shizukuReady) {
+                val start = android.os.SystemClock.elapsedRealtime()
+                val data = if (shizukuReady) {
                     shizukuBridge.fetchReadOnlyDump()
                 } else {
                     null
                 }
+                data to (android.os.SystemClock.elapsedRealtime() - start)
             }
             val inventory = normalDef.await()
             if (!shizukuDef.isCompleted) onPhase(ScanPhase.SHIZUKU_ART)
             inventory to shizukuDef.await()
         }
+        val (normal, inventoryMs) = inventoryResult
+        val (shizukuDump, artMs) = artResult
+        val analysisStart = android.os.SystemClock.elapsedRealtime()
         onPhase(ScanPhase.ANALYZE_SAVE)
 
         val accessMode = if (shizukuDump != null) AccessMode.SHIZUKU_READ_ONLY else AccessMode.NORMAL_ONLY
@@ -175,7 +183,7 @@ class A55OptiRepository(private val context: Context) {
         }
 
         val cooldowns = loadCooldowns(db)
-        val elapsedMs = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(1L)
+        val elapsedMs = (android.os.SystemClock.elapsedRealtime() - clock).coerceAtLeast(1L)
         val meta = ScanSnapshotMeta(
             timestampMs = startedAtMs,
             accessMode = accessMode,
@@ -190,7 +198,7 @@ class A55OptiRepository(private val context: Context) {
             autoBlockerRawState = shizukuDump?.autoBlockerState
         )
 
-        val analyzed = engine.analyze(
+        val base = engine.analyze(
             meta = meta,
             packages = normal.packages,
             artRecords = artRecords,
@@ -198,20 +206,47 @@ class A55OptiRepository(private val context: Context) {
             cooldowns = cooldowns,
             recovery = recovery
         )
+        val fallback = usage.aggregateOnly.map { it.first }.toSet()
+        val analyzed = base.copy(decisions = base.decisions.map { row ->
+            val note = when {
+                !normal.usageAccessGranted -> ""
+                row.packageName in usage.incomplete -> AppLocale.t(
+                    "Kısmi kayıt. Ayrıştırılamayan süre sayılmadı.", "Partial history. Ambiguous time excluded.")
+                row.packageName in fallback -> AppLocale.t(
+                    "Günlük toplam kullanıldı. Giriş sayısı eksik olabilir.", "Daily total used. Visit count may be incomplete.")
+                row.foregroundMs14d == 0L -> AppLocale.t(
+                    "Kayıtlı ön plan süresi yok.", "No recorded foreground time.")
+                else -> AppLocale.t("Gözlenen oturumlar.", "Observed sessions.")
+            }
+            row.copy(rationale = (row.rationale + " " + note).trim())
+        })
         val targets = OptimizationEngine.selectTargets(analyzed).map { it.packageName }
             .filter { it in recovery }.toSet()
         val report = if (update?.kind != null) analyzed.copy(updateReview =
             com.ihernux.a55opti.engine.UpdateReview(update.kind, update.affected.size, targets)) else analyzed
 
+        val prior = if (report.meta.usageAccessGranted && shizukuReady) {
+            db.rawQuery("SELECT id FROM snapshots WHERE access_mode=? AND usage_access_granted=1 ORDER BY id DESC LIMIT 1",
+                arrayOf(AccessMode.SHIZUKU_READ_ONLY.name)).use { cursor ->
+                if (cursor.moveToFirst()) loadDecisions(db, cursor.getLong(0)) else emptyList()
+            }
+        } else emptyList()
+        val changes = com.ihernux.a55opti.engine.compareScans(prior, report.decisions)
+        val saveStart = android.os.SystemClock.elapsedRealtime()
         persistSnapshot(db, report, usageSummaries)
         pruneOldSnapshots(db)
         if (update != null) updates.save(update.next.copy(
             pending = update.next.pending.filterKeys { it in targets },
             kind = update.kind?.takeIf { targets.isNotEmpty() }
         ))
+        val done = android.os.SystemClock.elapsedRealtime()
+        val duration = (done - clock).coerceAtLeast(1L)
+        db.execSQL("UPDATE snapshots SET scan_duration_ms=? WHERE id=(SELECT MAX(id) FROM snapshots) AND timestamp_ms=?",
+            arrayOf(duration, startedAtMs))
+        val timing = com.ihernux.a55opti.engine.ScanTiming(inventoryMs, artMs, saveStart - analysisStart, done - saveStart)
         scannedBuilds = startedAtMs to normal.packages.associateBy { it.packageName }
         android.util.Log.i("A55OptiScan", "packages=${report.totalPackages} missing=${report.missingArtTotal} verify=${report.verifyTotal} candidates=${report.candidateCount} mode=$accessMode")
-        report
+        report.copy(meta = report.meta.copy(scanDurationMs = duration), changes = changes, timing = timing)
     }
 
     suspend fun loadLatestReport(): AnalysisReport? = withContext(Dispatchers.IO) {
@@ -387,7 +422,9 @@ class A55OptiRepository(private val context: Context) {
     }
 
     suspend fun measure(report: AnalysisReport, name: String) = withContext(Dispatchers.IO) {
-        check(OptimizationEngine.measurementTargets(report).any { it.packageName == name })
+        val selected = OptimizationEngine.selectTargets(report).single { it.packageName == name }
+        val observation = isInstallProfile(selected.artStatus, selected.artReason)
+        check(observation || OptimizationEngine.measurementTargets(report).contains(selected))
         val pkg = checkNotNull(scannedBuilds?.takeIf { it.first == report.meta.timestampMs }?.second?.get(name)) {
             "Önce yeniden tara."
         }
@@ -399,7 +436,9 @@ class A55OptiRepository(private val context: Context) {
         val started = System.currentTimeMillis()
         val window = TestWindows.begin(db, name, started)
         val raw = try {
-            checkNotNull(shizukuBridge.withService { svc -> svc.measureAba(name, guard) }) {
+            checkNotNull(shizukuBridge.withService { svc ->
+                if (observation) svc.observeInstallProfile(name, guard) else svc.measureAba(name, guard)
+            }) {
                 "Shizuku bağlantısı kesildi."
             }
         } finally {
@@ -407,6 +446,8 @@ class A55OptiRepository(private val context: Context) {
         }
         check(!raw.startsWith("ERR:")) { raw.removePrefix("ERR:") }
         val json = org.json.JSONObject(raw).put("startedAtMs", started).put("versionCode", pkg.versionCode)
+            .put("batteryStartC", report.meta.batteryTempC).put("thermalStart", report.meta.thermalStatus)
+            .put("batteryEndC", collector.readBatteryTemperatureC())
             .put("lastUpdateTimeMs", pkg.lastUpdateTimeMs).put("recordedAtMs", System.currentTimeMillis())
         importMeasurementJson(json.toString())
     }
