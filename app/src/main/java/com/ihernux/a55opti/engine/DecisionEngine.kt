@@ -11,7 +11,8 @@ class DecisionEngine(
         packages: List<RawPackageInfo>,
         artRecords: Map<String, PackageArtRecord>,
         usageSummaries: Map<String, UsageWindowSummary>,
-        cooldowns: Map<String, CooldownEntry>
+        cooldowns: Map<String, CooldownEntry>,
+        recovery: Map<String, Int> = emptyMap()
     ): AnalysisReport {
         val uidCounts = packages.groupingBy { it.uid }.eachCount()
         val nowMs = meta.timestampMs
@@ -49,7 +50,8 @@ class DecisionEngine(
                 usage = usage,
                 cooldown = cooldowns[pkg.packageName],
                 uncertainty = uncertainty,
-                nowMs = nowMs
+                nowMs = nowMs,
+                recoveryDays = recovery[pkg.packageName]
             )
 
             DecisionRecord(
@@ -140,7 +142,8 @@ class DecisionEngine(
         usage: UsageWindowSummary?,
         cooldown: CooldownEntry?,
         uncertainty: Double,
-        nowMs: Long
+        nowMs: Long,
+        recoveryDays: Int?
     ): Triple<DecisionOutcome, Double, String> {
         if (protections.isNotEmpty()) {
             val text = protections.joinToString(", ") { it.label() }
@@ -237,6 +240,13 @@ class DecisionEngine(
             )
         }
 
+        // Only relax the normal usage threshold. All hard checks above remain in force.
+        if (recoveryDays != null && artStatus == ArtFilter.VERIFY && usage != null &&
+            uncertainty <= thresholds.maxUncertaintyForCandidate) {
+            return Triple(DecisionOutcome.CANDIDATE, 100.0, AppLocale.t(
+                "Güncelleme sonrası derleme durumu verify’a döndü. Son $recoveryDays günde en az 1 dk kullanıldı.",
+                "Previously compiled, now verify after a system change. Used for at least 1 min in $recoveryDays days."))
+        }
         val policy = UsagePolicy(thresholds, refresh)
         val days = usage?.observedForegroundDays ?: 0
         val minutes = (usage?.foregroundMs14d ?: 0L) / 60_000

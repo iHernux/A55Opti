@@ -297,7 +297,7 @@ private fun A55OptiApp(
         pendingAutoBlockerAfterReboot = PostRebootAutoBlocker.isPending(context)
     }
 
-    fun runScanOnly() {
+    fun runScanOnly(dismiss: AnalysisReport? = null) {
         if (isBusy) return
         isBusy = true
         scope.launch {
@@ -306,6 +306,7 @@ private fun A55OptiApp(
             scanPhase = ScanPhase.PACKAGES
             statusNote = null
             try {
+                if (dismiss != null) repository.dismissUpdate(dismiss)
                 val scanned = repository.runReadOnlyScan { phase ->
                     scanPhase = phase
                 }
@@ -340,7 +341,7 @@ private fun A55OptiApp(
         }
     }
 
-    fun runOptimizeOnly() {
+    fun runOptimizeOnly(confirmedAt: Long? = null) {
         if (isBusy) return
         isBusy = true
         scope.launch {
@@ -357,6 +358,7 @@ private fun A55OptiApp(
                     )
                     val summary = repository.runControlledOptimization(
                         report = current,
+                        updateConfirmed = confirmedAt == current.meta.timestampMs,
                         onProgress = { progress = it }
                     )
                     lastSummary = summary
@@ -514,6 +516,8 @@ private fun A55OptiApp(
                     onRequestShizuku = onRequestShizuku,
                     onPrepareWirelessShizuku = onPrepareWirelessShizuku,
                     onOptimizeCandidates = { runOptimizeOnly() },
+                    onConfirmUpdate = { runOptimizeOnly(it) },
+                    onDismissUpdate = { runScanOnly(it) },
                     onRescan = { runScanOnly() },
                     onSettings = { showPolicy = true },
                     onOpenRebootDialog = { showRebootDialog = true },
@@ -608,10 +612,20 @@ private fun OptimizeScreen(
     onRescan: () -> Unit,
     onSettings: () -> Unit,
     onOpenRebootDialog: () -> Unit,
-    onOpenAllApps: (DecisionOutcome) -> Unit
+    onOpenAllApps: (DecisionOutcome) -> Unit,
+    onConfirmUpdate: (Long) -> Unit = {},
+    onDismissUpdate: (AnalysisReport) -> Unit = {}
 ) {
     val palette = LocalOptiPalette.current
     val isNormalOnly = report?.meta?.accessMode == AccessMode.NORMAL_ONLY
+    val review = report?.updateReview?.takeIf { live && !isBusy && usageGranted && shizukuStatus == ShizukuStatus.Ready }
+    var reviewing by remember(report?.meta?.timestampMs) { mutableStateOf(false) }
+    if (reviewing && review != null && report != null) {
+        UpdateConfirmation(report, review, isTr, close = { reviewing = false }) {
+            reviewing = false
+            onConfirmUpdate(report.meta.timestampMs)
+        }
+    }
 
     val work = when {
         scanPhase != null -> scanPhase.work
@@ -802,15 +816,20 @@ private fun OptimizeScreen(
             }
         }
 
+        if (review != null && report != null) {
+            item { UpdateNotice(review, isTr) { onDismissUpdate(report) } }
+        }
         item {
             val canCompile = live && report?.meta?.accessMode == AccessMode.SHIZUKU_READ_ONLY &&
                 shizukuStatus == ShizukuStatus.Ready && usageGranted && report.candidateCount > 0
             val scanLabel = AppLocale.t(isTr, "Uygulamaları tara", "Scan apps")
-            val compileLabel = AppLocale.t(isTr, "Optimize et", "Optimize")
+            val hasUpdate = !review?.targets.isNullOrEmpty()
+            val compileLabel = if (hasUpdate) AppLocale.t(isTr, "Bakımı incele", "Review maintenance")
+                else AppLocale.t(isTr, "Optimize et", "Optimize")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canCompile) {
                     OptiSecondaryButton(scanLabel, onRescan, Modifier.fillMaxWidth(), !isBusy, OptiIcons.Pulse)
-                    OptiPrimaryButton(compileLabel, onOptimizeCandidates, enabled = !isBusy, leadingIcon = OptiIcons.Bolt)
+                    OptiPrimaryButton(compileLabel, { if (hasUpdate) reviewing = true else onOptimizeCandidates() }, enabled = !isBusy, leadingIcon = OptiIcons.Bolt)
                 } else {
                     OptiPrimaryButton(scanLabel, onRescan, enabled = !isBusy, leadingIcon = OptiIcons.Pulse)
                     OptiSecondaryButton(compileLabel, onOptimizeCandidates, Modifier.fillMaxWidth(), false, OptiIcons.Bolt)

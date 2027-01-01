@@ -62,7 +62,7 @@ class NormalPackageCollector(private val context: Context) {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    fun collect(nowMs: Long = System.currentTimeMillis(), onPackages: (Int, Int) -> Unit = { _, _ -> }): NormalCollectionResult {
+    fun collect(nowMs: Long = System.currentTimeMillis(), usageDays: Int = 14, onPackages: (Int, Int) -> Unit = { _, _ -> }): NormalCollectionResult {
         val pm = context.packageManager
         val installed = pm.getInstalledPackages(0)
 
@@ -115,7 +115,7 @@ class NormalPackageCollector(private val context: Context) {
 
         val usageGranted = hasUsageAccess()
         val (dailyEntries, lastUsed, observedLaunchDays) = if (usageGranted) {
-            collectUsage(nowMs)
+            collectUsage(nowMs, usageDays)
         } else {
             Triple(emptyList(), emptyMap(), 0)
         }
@@ -184,7 +184,7 @@ class NormalPackageCollector(private val context: Context) {
         throw IllegalStateException("Paket koruması okunamadı (HomeLauncher). İşlem durdu.", e)
     }
 
-    private fun collectUsage(nowMs: Long): Triple<List<DailyUsageEntry>, Map<String, Long>, Int> {
+    private fun collectUsage(nowMs: Long, usageDays: Int): Triple<List<DailyUsageEntry>, Map<String, Long>, Int> {
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val zone = ZoneId.systemDefault()
         val windowStartMs = nowMs - 14L * 24L * 60L * 60L * 1000L
@@ -192,7 +192,8 @@ class NormalPackageCollector(private val context: Context) {
         val fgByKey = mutableMapOf<Pair<String, Long>, Long>()
         val lastUsed = mutableMapOf<String, Long>()
 
-        val dailyStats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, windowStartMs, nowMs)
+        val dailyStart = nowMs - usageDays * 86_400_000L
+        val dailyStats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, dailyStart, nowMs)
         for (stat in dailyStats) {
             if (stat.totalTimeInForeground <= 0L && stat.lastTimeUsed <= 0L) continue
             val pkg = stat.packageName

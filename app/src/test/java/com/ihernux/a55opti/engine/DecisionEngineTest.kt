@@ -91,6 +91,97 @@ class DecisionEngineTest {
         }
     }
 
+    private val base = SystemStamp(37, "build1", "2026-12", "90000", "101", "m1", "a=1")
+    private val update = base.copy(sdk = 38, build = "build2")
+    private val reader = normalPkg("org.reader")
+    private fun scan(old: UpdateHistory?, stamp: SystemStamp, filter: ArtFilter,
+                     pkg: RawPackageInfo = reader, at: Long = nowMs, reason: String = "boot-after-ota") =
+        UpdateScan.compare(old, stamp, at, listOf(pkg), mapOf(pkg.packageName to
+            PackageArtRecord(pkg.packageName, filter, reason, false, emptyList())))
+
+    @Test fun systemChangesArePrioritizedAndMissingSignalsAreNotUpdates() {
+        assertEquals(null, base.changeFrom(null))
+        assertEquals(null, base.changeFrom(base))
+        assertEquals(null, base.copy(art = "", oneUi = "", metadata = "", modules = "").changeFrom(base))
+        assertEquals(base, base.copy(art = "", oneUi = "", metadata = "", modules = "").retainingMissing(base))
+        assertEquals(UpdateKind.ANDROID, update.changeFrom(base))
+        assertEquals(UpdateKind.ONE_UI, base.copy(oneUi = "90100", patch = "next").changeFrom(base))
+        assertEquals(UpdateKind.ART, base.copy(art = "102", modules = "a=2").changeFrom(base))
+        assertEquals(UpdateKind.SECURITY, base.copy(patch = "next", build = "build2").changeFrom(base))
+        assertEquals(UpdateKind.FIRMWARE, base.copy(build = "build2").changeFrom(base))
+        assertEquals(UpdateKind.MODULE, base.copy(metadata = "m2").changeFrom(base))
+        assertEquals(UpdateKind.MODULE, base.copy(modules = "a=2").changeFrom(base))
+    }
+
+    @Test fun recoveryRequiresAnUnchangedPreviouslyCompiledPackageAndSystemChange() {
+        val prior = scan(null, base, ArtFilter.SPEED_PROFILE).next
+        assertTrue(scan(null, update, ArtFilter.VERIFY).affected.isEmpty())
+        assertTrue(scan(prior, base, ArtFilter.VERIFY).affected.isEmpty())
+        assertTrue(scan(prior, update, ArtFilter.SPEED_PROFILE).affected.isEmpty())
+        assertTrue(scan(prior, update, ArtFilter.MISSING).affected.isEmpty())
+        assertTrue(scan(prior, update, ArtFilter.VERIFY, reason = "cmdline").affected.isEmpty())
+        assertTrue(scan(prior, update, ArtFilter.VERIFY, reader.copy(uid = 10332)).affected.isEmpty())
+        assertTrue(scan(prior, update, ArtFilter.VERIFY, reader.copy(versionCode = 11)).affected.isEmpty())
+        assertTrue(scan(prior, update, ArtFilter.VERIFY, reader.copy(lastUpdateTimeMs = nowMs - 5)).affected.isEmpty())
+        assertTrue(scan(prior, update, ArtFilter.VERIFY, at = nowMs + 46L * 86400000).affected.isEmpty())
+        assertEquals(setOf(reader.packageName), scan(prior, update, ArtFilter.VERIFY).affected)
+    }
+
+    @Test fun pendingRecoveryCanBeReviewedButCannotRepeatAfterExpiryOrCompletion() {
+        val prior = scan(null, base, ArtFilter.SPEED).next
+        val pending = scan(prior, update, ArtFilter.VERIFY).next
+        assertEquals(1, scan(pending, update, ArtFilter.VERIFY, at = nowMs + 100).affected.size)
+        assertTrue(scan(pending, update, ArtFilter.VERIFY, at = nowMs + 7L * 86400000).affected.isEmpty())
+        val done = scan(pending, update, ArtFilter.SPEED_PROFILE).next
+        assertTrue(scan(done, update, ArtFilter.VERIFY).affected.isEmpty())
+        val dismissed = pending.copy(pending = emptyMap(), kind = null)
+        assertTrue(scan(dismissed, update, ArtFilter.VERIFY).affected.isEmpty())
+    }
+
+    @Test fun partialRunRetainsOnlyTheRemainingRegression() {
+        val game = reader.copy(packageName = "org.game", uid = 11666)
+        val packages = listOf(reader, game)
+        fun record(name: String, filter: ArtFilter) = PackageArtRecord(name, filter, "boot-after-ota", false, emptyList())
+        fun compare(old: UpdateHistory?, stamp: SystemStamp, a: ArtFilter, b: ArtFilter) =
+            UpdateScan.compare(old, stamp, nowMs, packages, mapOf(reader.packageName to record(reader.packageName, a),
+                game.packageName to record(game.packageName, b)))
+        val initial = compare(null, base, ArtFilter.SPEED_PROFILE, ArtFilter.SPEED_PROFILE)
+        val both = compare(initial.next, update, ArtFilter.VERIFY, ArtFilter.VERIFY)
+        assertEquals(2, both.affected.size)
+        val partial = compare(both.next, update, ArtFilter.SPEED_PROFILE, ArtFilter.VERIFY)
+        assertEquals(setOf(game.packageName), partial.affected)
+        assertEquals(both.next.until, partial.next.until)
+    }
+
+    @Test fun majorAndMinorWindowsRespectActualForegroundTime() {
+        val prior = scan(null, base, ArtFilter.SPEED_PROFILE).next
+        val major = scan(prior, update, ArtFilter.VERIFY)
+        val minor = scan(prior, base.copy(patch = "next"), ArtFilter.VERIFY)
+        fun use(day: Long, ms: Long = 60000) = listOf(DailyUsageEntry(reader.packageName, day, ms, 0))
+        assertTrue(major.hasRecentUse(use(71), 100))
+        assertFalse(major.hasRecentUse(use(70), 100))
+        assertFalse(minor.hasRecentUse(use(86), 100))
+        assertTrue(minor.hasRecentUse(use(87), 100))
+        assertFalse(minor.hasRecentUse(use(100, 59999), 100))
+        assertFalse(major.hasRecentUse(use(101), 100))
+    }
+
+    @Test fun updateCannotBypassProtectionCooldownOrMissingAccess() {
+        val name = reader.packageName
+        fun outcome(pkg: RawPackageInfo = reader, access: Boolean = true, blocked: Boolean = false, relaxed: Boolean = true) =
+            engine.analyze(meta(AccessMode.SHIZUKU_READ_ONLY, access), listOf(pkg),
+                mapOf(name to PackageArtRecord(name, ArtFilter.VERIFY, "boot-after-ota", false, emptyList())),
+                mapOf(name to UsageWindowSummary(name, 60000, 1, 1, 1, nowMs, 0.0, false)),
+                if (blocked) mapOf(name to CooldownEntry(name, CooldownReason.NO_GAIN, nowMs, pkg.versionCode,
+                    pkg.lastUpdateTimeMs, Long.MAX_VALUE, "")) else emptyMap(),
+                if (relaxed) mapOf(name to 14) else emptyMap()).decisions.single().outcome
+        assertEquals(DecisionOutcome.DO_NOTHING_LOW_USAGE, outcome(relaxed = false))
+        assertEquals(DecisionOutcome.CANDIDATE, outcome())
+        assertEquals(DecisionOutcome.DO_NOTHING_PROTECTED, outcome(reader.copy(isKeyboard = true)))
+        assertEquals(DecisionOutcome.DO_NOTHING_UNCERTAIN, outcome(access = false))
+        assertEquals(DecisionOutcome.DO_NOTHING_COOLDOWN, outcome(blocked = true))
+    }
+
     @Test fun navigationWithinAnAppDoesNotInflateForegroundVisits() {
         val visits = ForegroundVisits()
         assertTrue(visits.enter("reader"))

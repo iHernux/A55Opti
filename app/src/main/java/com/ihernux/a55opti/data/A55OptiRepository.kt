@@ -72,6 +72,7 @@ data class ScanPhase(val labelTr: String, val labelEn: String, val work: WorkPro
 
 class A55OptiRepository(private val context: Context) {
     private val dbHelper = A55OptiDatabase(context.applicationContext)
+    private val updates = SystemUpdateStore(context.applicationContext)
     private val collector = NormalPackageCollector(context.applicationContext)
     val shizukuBridge = ShizukuReadOnlyBridge(context.applicationContext)
     val settings = UserSettings(context)
@@ -90,10 +91,13 @@ class A55OptiRepository(private val context: Context) {
         scannedBuilds = null
         val startedAtMs = System.currentTimeMillis()
         val shizukuReady = shizukuBridge.getStatus() == ShizukuStatus.Ready
+        val previous = if (shizukuReady) updates.load() else null
+        val stamp = if (shizukuReady) updates.current() else null
+        val lookback = if (stamp != null) previous?.window(stamp, startedAtMs)?.days ?: 14 else 14
         onPhase(ScanPhase.PACKAGES)
         val (normal, shizukuDump) = coroutineScope {
             val normalDef = async {
-                collector.collect(startedAtMs) { done, total ->
+                collector.collect(startedAtMs, lookback) { done, total ->
                     onPhase(ScanPhase("$done / $total paket okundu", "$done / $total packages read", WorkProgress(done, total)))
                 }
             }
@@ -149,16 +153,21 @@ class A55OptiRepository(private val context: Context) {
         mergeDailyLedger(db, normal.dailyEntries)
 
         val todayEpochDay = Instant.ofEpochMilli(startedAtMs).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
-        val allLedger = loadLedgerWindow(db, todayEpochDay - 14L).groupBy { it.packageName }
+        val update = if (stamp != null && shizukuDump != null && normal.usageAccessGranted)
+            com.ihernux.a55opti.engine.UpdateScan.compare(previous, stamp, startedAtMs, normal.packages, artRecords)
+        else null
+        val recovery = mutableMapOf<String, Int>()
+        val allLedger = loadLedgerWindow(db, todayEpochDay - lookback).groupBy { it.packageName }
         val policy = thresholds
         val usageSummaries = normal.packages.associate { pkg ->
+            val changeDay = Instant.ofEpochMilli(maxOf(pkg.lastUpdateTimeMs, pkg.firstInstallTimeMs))
+                .atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+            val entries = allLedger[pkg.packageName].orEmpty().filter { it.epochDay > changeDay }
+            if (update != null && pkg.packageName in update.affected &&
+                update.hasRecentUse(entries, todayEpochDay)) recovery[pkg.packageName] = lookback
             pkg.packageName to EmaUsageLearner.summarizeWindow(
                 packageName = pkg.packageName,
-                // Daily totals cannot distinguish usage before an update on the same day.
-                ledgerEntries = allLedger[pkg.packageName].orEmpty().filter {
-                    it.epochDay > Instant.ofEpochMilli(maxOf(pkg.lastUpdateTimeMs, pkg.firstInstallTimeMs))
-                        .atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
-                },
+                ledgerEntries = entries.filter { it.epochDay > todayEpochDay - 14L },
                 todayEpochDay = todayEpochDay,
                 windowDays = 14,
                 observedLaunchDays = normal.observedLaunchDays,
@@ -184,16 +193,25 @@ class A55OptiRepository(private val context: Context) {
             autoBlockerRawState = shizukuDump?.autoBlockerState
         )
 
-        val report = engine.analyze(
+        val analyzed = engine.analyze(
             meta = meta,
             packages = normal.packages,
             artRecords = artRecords,
             usageSummaries = usageSummaries,
-            cooldowns = cooldowns
+            cooldowns = cooldowns,
+            recovery = recovery
         )
+        val targets = OptimizationEngine.selectTargets(analyzed).map { it.packageName }
+            .filter { it in recovery }.toSet()
+        val report = if (update?.kind != null) analyzed.copy(updateReview =
+            com.ihernux.a55opti.engine.UpdateReview(update.kind, update.affected.size, targets)) else analyzed
 
         persistSnapshot(db, report, usageSummaries)
         pruneOldSnapshots(db)
+        if (update != null) updates.save(update.next.copy(
+            pending = update.next.pending.filterKeys { it in targets },
+            kind = update.kind?.takeIf { targets.isNotEmpty() }
+        ))
         scannedBuilds = startedAtMs to normal.packages.associateBy { it.packageName }
         android.util.Log.i("A55OptiScan", "packages=${report.totalPackages} missing=${report.missingArtTotal} verify=${report.verifyTotal} candidates=${report.candidateCount} mode=$accessMode")
         report
@@ -389,12 +407,28 @@ class A55OptiRepository(private val context: Context) {
         importMeasurementJson(json.toString())
     }
 
+    suspend fun dismissUpdate(report: AnalysisReport) = withContext(Dispatchers.IO) {
+        check(isLive(report))
+        updates.dismiss(report.meta.timestampMs)
+        scannedBuilds = null
+    }
+
     suspend fun runControlledOptimization(
         report: AnalysisReport,
+        updateConfirmed: Boolean = false,
         onProgress: (OptimizationProgress) -> Unit
     ): OptimizationSummary = withContext(Dispatchers.IO) {
         val startedAll = System.currentTimeMillis()
         val targets = OptimizationEngine.selectTargets(report)
+        if (!report.updateReview?.targets.isNullOrEmpty()) {
+            val history = updates.load()
+            check(updateConfirmed && history != null && history.time == report.meta.timestampMs &&
+                history.pending.keys == report.updateReview?.targets &&
+                System.currentTimeMillis() in history.time until history.until &&
+                updates.current().changeFrom(history.stamp) == null) {
+                AppLocale.t("Bakım için yeniden tara ve onayla.", "Rescan and confirm maintenance.")
+            }
+        }
         val guard = compileGuard()
         val versionByPkg = checkNotNull(scannedBuilds?.takeIf { it.first == report.meta.timestampMs }?.second) {
             "Önce yeniden tara."
@@ -526,6 +560,10 @@ class A55OptiRepository(private val context: Context) {
             AppLocale.t("Shizuku işlemi kesildi. Yeniden tara.", "Shizuku operation interrupted. Rescan.")
         }
 
+        if (!report.updateReview?.targets.isNullOrEmpty() && completed.size == targets.size &&
+            completed.all { it.outcome == PackageOptOutcome.COMPILED_VERIFIED || it.outcome == PackageOptOutcome.NO_TRANSITION }) {
+            updates.dismiss(report.meta.timestampMs)
+        }
         OptimizationSummary(
             totalTargets = targets.size,
             verifiedCompiled = completed.count { it.outcome == PackageOptOutcome.COMPILED_VERIFIED },

@@ -206,7 +206,8 @@ data class AnalysisReport(
     val candidateCount: Int,
     val isHealthyNoOp: Boolean,
     val sharedUidGroups: List<SharedUidGroupSummary>,
-    val decisions: List<DecisionRecord>
+    val decisions: List<DecisionRecord>,
+    val updateReview: UpdateReview? = null
 )
 
 data class MeasurementPhase(

@@ -2,7 +2,22 @@
 
 Selective, measurement-driven Android ART (`speed-profile`) optimizer and inspector built for Samsung Galaxy A55 (One UI). Designed as a transparent, low-overhead alternative to blind bulk recompilation — with zero root, zero Knox tampering, zero `INTERNET` permission, and no scheduled background work.
 
-## 0.10.0 · Reading a scan
+## 0.11.0 · Post-update maintenance
+
+The first successful Shizuku scan with usage access records a local baseline. Launch the app and scan again after an update. No boot job runs and nothing compiles automatically. A normal reboot or an individual app update alone cannot trigger maintenance.
+
+| Detected change | Foreground usage window |
+| --- | --- |
+| Android API level, One UI version or ART module version | 30 days |
+| Security patch, other firmware build, system module metadata or active APEX versions | 14 days |
+
+The app compares the full build fingerprint, security patch, optional Samsung version property, ART version, Google module metadata and visible active APEX versions. When signals overlap the first matching row wins. Module changes can arrive via Google Play or firmware, so the UI describes the observed change without assuming a delivery channel. A missing optional value alone does not establish a change. Scans without access do not replace the reference. Baselines over 45 days old are renewed without offering maintenance.
+
+Only the same package, UID, version, install time and update time qualify. Its primary APK must have changed from speed-profile, speed or everything to verify. Command-line verify resets are excluded. This is a comparison of two observations, not evidence that an update caused the change. At least one minute of recorded foreground use after the app update day is required. Android may retain fewer days of usage than requested. Standard protection, measurement exclusions, thermal and charging checks still apply.
+
+On **Optimize → Review maintenance**, check the list of affected and regular candidates before confirming. **Cancel** leaves the review available. **Skip this update** removes the relaxed rule and rescans. Normal candidates can still qualify. The review expires after seven days, clears on completion and only retains unresolved eligible packages after a partial run. A new system change requires new evidence. No extra permission or permanent service is used.
+
+## Reading a scan
 
 Use **Optimize → Scan apps** to read current package states. A scan only reads system data and refreshes the local report. When targets are available, **Optimize** becomes the primary action. A failed scan preserves the previous list for inspection and disables compilation until a fresh scan succeeds.
 

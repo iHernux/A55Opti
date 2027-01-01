@@ -1,3 +1,9 @@
+# 0.11.0
+
+- Save a local ART baseline on a full scan. Compare Android, One UI, security, firmware and available module versions on future scans.
+- Offer maintenance only for observed regressions to verify on unchanged app builds with at least one minute of foreground usage. Major changes use 30 days, other changes use 14 days. Normal scan rules remain unchanged outside maintenance.
+- Review the affected and ordinary packages together, cancel or skip the update. No background compilation. One pending review expires after seven days. Older references expire after 45 days.
+
 # 0.10.0
 
 - Include games in selective scans. Keep safety checks and support a long-play route. Show the matching usage route or unmet conditions per package.
