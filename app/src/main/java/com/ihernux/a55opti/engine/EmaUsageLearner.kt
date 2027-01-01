@@ -79,3 +79,23 @@ object EmaUsageLearner {
         )
     }
 }
+
+/** Only completed foreground intervals, never a second copy of a daily total. */
+internal class ForegroundIntervals {
+    private val starts = mutableMapOf<Pair<String, Long>, Long>()
+    private val totals = mutableMapOf<Pair<String, Long>, Long>()
+
+    fun resume(key: Pair<String, Long>, time: Long) {
+        starts[key] = time
+    }
+
+    fun pause(key: Pair<String, Long>, time: Long) {
+        val start = starts.remove(key) ?: return
+        if (time > start) totals[key] = (totals[key] ?: 0L) + time - start
+    }
+
+    fun resolve(key: Pair<String, Long>, daily: Long?): Long =
+        daily?.takeIf { it > 0 } ?: totals[key] ?: 0L
+
+    fun interrupt() = starts.clear()
+}

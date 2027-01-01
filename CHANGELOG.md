@@ -1,3 +1,7 @@
+# 0.8.1
+
+When daily foreground time is missing or zero, completed same-day resume/pause intervals fill the gap. Existing positive totals are never added twice.
+
 # 0.8.0
 
 ## 1 · Candidate selection

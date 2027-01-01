@@ -5,6 +5,21 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class EmaUsageLearnerTest {
+    @Test fun missingDailyTimeUsesOnlyCompletedSameDayEvents() {
+        val intervals = ForegroundIntervals()
+        val key = "org.reader" to 1L
+        intervals.resume(key, 300L)
+        intervals.pause(key, 800L)
+        intervals.pause(key, 900L)
+        intervals.resume(key, 1000L)
+        intervals.interrupt()
+        intervals.pause(key, 5000L)
+        assertEquals(500L, intervals.resolve(key, null))
+        assertEquals(500L, intervals.resolve(key, 0L))
+        assertEquals(350L, intervals.resolve(key, 350L))
+        assertEquals(0L, intervals.resolve("org.reader" to 2L, null))
+    }
+
 
     @Test
     fun repeatedScansSameDayDoNotInflateEmaOrWindowSum() {

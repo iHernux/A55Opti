@@ -72,3 +72,6 @@ Restart advice requires sustained memory PSI (some ≥5% or full ≥2%, both 10 
 3. Each phase forces `pm compile -m <filter> -f <package>` and checks primary base APK state before and after sampling. A1 and A2 use verify. B uses speed-profile. A completed test **leaves verify**, even for a previously compiled app. Interruption may leave the last filter. If the service dies, check your display timeout manually.
 4. Each phase discards one warmup and records ten COLD launches from `am start -W`. Results under Measure show per-package TotalTime medians and interquartile ranges (IQR) in milliseconds. These measure launch time, not full content loading. JSON imports must include the warmup.
 5. B must beat the faster control by ≥8% and ≥50 ms and exceed the largest phase IQR. Over 25% control drift or a qualifying gain lost in noise calls for a retest. A valid speed-profile run below threshold excludes that build until updated. After a gain, rescan and use Optimize to apply the profile. Android may decline profile compilation. A filter change alone establishes no benefit.
+
+## 0.8.1 · Usage timing
+When daily foreground time is missing or zero, completed same-day resume/pause intervals fill the gap. Existing positive totals are never added twice.
