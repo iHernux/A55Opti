@@ -47,11 +47,10 @@ class AppLocaleTest {
             systemUiSwapPssMb = 270
         )
         val advice = RebootAdvisor.evaluate(hw, systemUiGfx = null, bgDexoptRan = false, isTr = false)
-        assertEquals(RebootVerdict.RECOMMENDED, advice.verdict)
-        assertEquals("Recommended", advice.verdict.label(isTr = false))
-        assertTrue(advice.summaryTr.contains("zRAM 98% full"))
-        assertTrue(advice.summaryTr.contains("SystemUI 270 MB in swap"))
-        assertTrue(advice.summaryTr.contains("Up: 3d 12h"))
+        assertEquals(RebootVerdict.NOT_NEEDED, advice.verdict)
+        assertEquals("Not needed", advice.verdict.label(isTr = false))
+        assertTrue(advice.summaryTr.contains("Insufficient evidence for restart"))
+        assertTrue(advice.summaryTr.contains("3d 12h"))
     }
 
     @Test

@@ -64,34 +64,15 @@ class RebootAdvisorTest {
     }
 
     @Test
-    fun singleTriggerReturnsOptional() {
-        val mild = HardwareHealthSnapshot(
-            uptimeHours = 12.0,
-            memTotalKb = 8_000_000L,
-            memAvailableKb = 3_200_000L,
-            swapTotalKb = 4_000_000L,
-            swapFreeKb = 200_000L, // 95% zRAM full
-            psiMemSomeAvg300 = 0.4,
-            psiMemFullAvg300 = 0.1,
-            systemServerPssMb = 300,
-            systemUiPssMb = 250,
-            systemUiSwapPssMb = 60
-        )
-        val adviceZram = RebootAdvisor.evaluate(mild, systemUiGfx = null, bgDexoptRan = false)
-        assertEquals(RebootVerdict.OPTIONAL, adviceZram.verdict)
-        assertEquals(1, adviceZram.triggerCount)
-
-        val adviceBg = RebootAdvisor.evaluate(null, systemUiGfx = null, bgDexoptRan = true)
-        assertEquals(RebootVerdict.OPTIONAL, adviceBg.verdict)
-    }
-
-    @Test
-    fun multipleRealPressureSignalsRecommendReboot() {
-        val snap = HardwareHealthParser.parse(sampleDump, uptimeHours = 83.9)
-        val advice = RebootAdvisor.evaluate(snap, systemUiGfx = null, bgDexoptRan = false)
-        assertEquals(RebootVerdict.RECOMMENDED, advice.verdict)
-        assertEquals(2, advice.triggerCount)
-        assertTrue(advice.reasons.any { it.contains("zRAM") })
-        assertTrue(advice.reasons.any { it.contains("SystemUI") })
+    fun requiresSustainedPressureAndJank() {
+        val hw = HardwareHealthParser.parse(sampleDump, 1.0)
+        val gfx = SystemUiGfxStats(2000, 300, 15.0, null, null, null, null, null, null, null)
+        assertEquals(hw, HardwareHealthSnapshot.decode(hw.encode()))
+        assertEquals(0.83, hw.psiMemSomeAvg10!!, 0.001)
+        assertEquals(0.66, hw.psiMemFullAvg60!!, 0.001)
+        assertEquals(RebootVerdict.NOT_NEEDED, RebootAdvisor.evaluate(hw, gfx, true).verdict)
+        val high = hw.copy(psiMemFullAvg10 = 3.0, psiMemFullAvg60 = 2.0)
+        assertEquals(RebootVerdict.NOT_NEEDED, RebootAdvisor.evaluate(high, null).verdict)
+        assertEquals(RebootVerdict.RECOMMENDED, RebootAdvisor.evaluate(high, gfx).verdict)
     }
 }

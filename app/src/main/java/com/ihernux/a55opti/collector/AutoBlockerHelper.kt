@@ -51,7 +51,17 @@ object AutoBlockerHelper {
         false
     }
 
-    fun setWirelessAdbEnabled(context: Context, enabled: Boolean): Boolean {
+    private var owned = false
+    @Synchronized fun prepare(context: Context) {
+        if (runCatching { Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", -1) }.getOrNull() == 0)
+            owned = setWirelessAdbEnabled(context, true)
+    }
+    @Synchronized fun restore(context: Context): Boolean {
+        if (owned && setWirelessAdbEnabled(context, false)) owned = false
+        return !owned
+    }
+
+    private fun setWirelessAdbEnabled(context: Context, enabled: Boolean): Boolean {
         if (!canToggleWirelessAdb(context)) return false
         return try {
             Settings.Global.putInt(context.contentResolver, "adb_wifi_enabled", if (enabled) 1 else 0)

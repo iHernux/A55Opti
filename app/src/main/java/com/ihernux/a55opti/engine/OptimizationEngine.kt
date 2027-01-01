@@ -67,30 +67,18 @@ object OptimizationEngine {
     fun isThermalSafe(
         thermalStatus: Int?,
         batteryTempC: Double?,
-        maxThermalStatus: Int = 4,
+        maxThermalStatus: Int = android.os.PowerManager.THERMAL_STATUS_SEVERE,
         maxBatteryTempC: Double = 40.0
     ): Boolean {
         return thermalStatus != null && thermalStatus in 0 until maxThermalStatus &&
             batteryTempC != null && batteryTempC.isFinite() && batteryTempC in -20.0..<maxBatteryTempC
     }
 
-    /**
-     * Yalniz sert korumasi olmayan ucuncu taraf verify paketlerini secer.
-     * SELECTIVE_FAST: yalniz duzenli kullanilan CANDIDATE paketler.
-     * UPDATE_MAINTENANCE: sogumada olmayan tum korumasiz ucuncu taraf verify paketler.
-     */
-    fun selectTargets(report: AnalysisReport, mode: OptimizationMode): List<DecisionRecord> = when (mode) {
-        OptimizationMode.SELECTIVE_FAST -> report.decisions.filter {
+    fun selectTargets(report: AnalysisReport, mode: OptimizationMode): List<DecisionRecord> =
+        report.decisions.filter {
             it.outcome == DecisionOutcome.CANDIDATE &&
                 it.protectionReasons.isEmpty() &&
                 (it.artStatus == ArtFilter.VERIFY || isInstallProfile(it.artStatus, it.artReason)) &&
                 validatePackageName(it.packageName)
         }
-        OptimizationMode.UPDATE_MAINTENANCE -> report.decisions.filter {
-            it.protectionReasons.isEmpty() &&
-                it.artStatus == ArtFilter.VERIFY &&
-                it.outcome != DecisionOutcome.DO_NOTHING_COOLDOWN &&
-                validatePackageName(it.packageName)
-        }
-    }
 }

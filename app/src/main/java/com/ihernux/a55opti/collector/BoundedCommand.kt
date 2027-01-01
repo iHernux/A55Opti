@@ -6,7 +6,9 @@ import java.util.concurrent.TimeoutException
 
 /** Drain stdout while waiting. Neither a full pipe nor a missing EOF may block Binder. */
 internal object BoundedCommand {
-    fun run(command: List<String>, timeoutMs: Long): String {
+    fun run(command: List<String>, timeoutMs: Long, guard: (() -> Boolean)? = null): String {
+        fun safe() = runCatching { guard?.invoke() != false }.getOrDefault(false)
+        if (!safe()) return "ERR:SAFETY"
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         val process = try {
             ProcessBuilder(command).redirectErrorStream(true).start()
@@ -29,6 +31,11 @@ internal object BoundedCommand {
         return try {
             process.outputStream.close()
             Thread(reader, "A55Opti-command-reader").apply { isDaemon = true }.start()
+            while (guard != null && !process.waitFor(1, TimeUnit.SECONDS)) {
+                if (System.nanoTime() >= deadline) return "ERR:TIMEOUT"
+                if (!safe()) return "ERR:SAFETY"
+                if (reader.isDone && reader.get().startsWith("ERR:")) return reader.get()
+            }
             val output = reader.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)
             when {
                 output.startsWith("ERR:") -> output

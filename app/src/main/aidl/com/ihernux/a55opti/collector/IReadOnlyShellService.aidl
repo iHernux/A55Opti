@@ -1,5 +1,7 @@
 package com.ihernux.a55opti.collector;
 
+import com.ihernux.a55opti.collector.ICompileGuard;
+
 /**
  * Siki beyaz listeli Shizuku shell servisi.
  * Rasgele komut dizisi alan metod yoktur; yalniz sabit denetimli islemler vardir.
@@ -11,8 +13,8 @@ interface IReadOnlyShellService {
     String dumpSystemUiGfxInfo();
     String dumpHardwareHealth();
     int readAutoBlockerState();
-    String compilePackageSpeedProfile(String packageName, boolean refresh);
-    String runBackgroundDexoptJob();
+    String compilePackageSpeedProfile(String packageName, boolean refresh, ICompileGuard guard);
+    String runBackgroundDexoptJob(ICompileGuard guard);
     int rebootDevice();
     void destroy();
 }

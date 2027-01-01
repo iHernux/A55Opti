@@ -159,9 +159,9 @@ class MainActivity : ComponentActivity() {
                     onPrepareWirelessShizuku = {
                         val wifiOn = AutoBlockerHelper.isWifiOn(this)
                         if (wifiOn && AutoBlockerHelper.canToggleWirelessAdb(this)) {
-                            AutoBlockerHelper.setWirelessAdbEnabled(this, true)
+                            AutoBlockerHelper.prepare(this)
                         }
-                        AutoBlockerHelper.openShizukuApp(this)
+                        if (!AutoBlockerHelper.openShizukuApp(this)) AutoBlockerHelper.restore(this)
                     }
                 )
             }
@@ -188,6 +188,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (isFinishing) AutoBlockerHelper.restore(this)
         try {
             Shizuku.removeRequestPermissionResultListener(permissionListener)
             Shizuku.removeBinderReceivedListener(binderListener)
@@ -296,7 +297,6 @@ private fun A55OptiApp(
     var statusNote by remember { mutableStateOf<String?>(null) }
     var returnToAutoBlockerAfter by remember { mutableStateOf(true) }
     var showMaintenanceDialog by remember { mutableStateOf(false) }
-    var includeBgDexopt by remember { mutableStateOf(false) }
     var showRebootDialog by remember { mutableStateOf(false) }
     var pendingAutoBlockerAfterReboot by remember {
         mutableStateOf(PostRebootAutoBlocker.isPending(context))
@@ -387,6 +387,7 @@ private fun A55OptiApp(
             } catch (e: Throwable) {
                 statusNote = "${AppLocale.t(isTr, "Hata", "Error")}: ${e.message ?: e.javaClass.simpleName}"
             } finally {
+                if (!AutoBlockerHelper.restore(context)) statusNote += " Kablosuz hata ayıklamayı kapat."
                 scanPhase = null
                 isBusy = false
             }
@@ -433,18 +434,7 @@ private fun A55OptiApp(
                     }
                     statusNote = reason + counts + " · %.1f s".format(seconds)
                     if (returnToAutoBlockerAfter && !summary.stoppedByThermal && failures == 0 && (!runBgDexopt || summary.bgDexoptRan)) {
-                        val postAdvice = RebootAdvisor.evaluate(
-                            hw = refreshed.meta.hardwareHealth,
-                            systemUiGfx = refreshed.meta.systemUiGfx,
-                            bgDexoptRan = summary.bgDexoptRan,
-                            isTr = isTr
-                        )
-                        if (postAdvice.verdict == RebootVerdict.RECOMMENDED || summary.bgDexoptRan) {
-                            showRebootDialog = true
-                        } else {
-                            delay(1000)
-                            onOpenAutoBlocker()
-                        }
+                        onOpenAutoBlocker()
                     }
                 } else {
                     statusNote = if (current.meta.accessMode != AccessMode.SHIZUKU_READ_ONLY) {
@@ -464,6 +454,7 @@ private fun A55OptiApp(
             } catch (e: Throwable) {
                 statusNote = "${AppLocale.t(isTr, "Hata", "Error")}: ${e.message ?: e.javaClass.simpleName}"
             } finally {
+                if (!AutoBlockerHelper.restore(context)) statusNote += " Kablosuz hata ayıklamayı kapat."
                 scanPhase = null
                 progress = null
                 isBusy = false
@@ -560,35 +551,16 @@ private fun A55OptiApp(
                     Text(
                         AppLocale.t(
                             isTr,
-                            "Korumasız tüm ham (verify) uygulamaları ($maintenanceTargets aday) speed-profile ile derler. Knox, çekirdek sistem, ortak UID, GMS, başlatıcı ve oyunlara dokunmaz; 40 °C’de veya sıcaklık okunamazsa durur.",
-                            "Compiles all unprotected verify apps ($maintenanceTargets candidates) with speed-profile. Skips Knox, core system, shared UID, GMS, launcher, and games; stops at 40 °C or when temperature is unavailable."
+                            "Yalnızca kullanım eşiğini geçen adayları ($maintenanceTargets aday) speed-profile ile derler. Knox, çekirdek sistem, ortak UID, GMS, başlatıcı ve oyunlara dokunmaz; 40 °C’de veya sıcaklık okunamazsa durur.",
+                            "Compiles only usage-qualified apps ($maintenanceTargets candidates) with speed-profile. Skips Knox, core system, shared UID, GMS, launcher, and games; stops at 40 °C or when temperature is unavailable."
                         ),
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.surfaceSubtle)
-                            .clickable { includeBgDexopt = !includeBgDexopt }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                    ) {
-                        Checkbox(checked = includeBgDexopt, onCheckedChange = { includeBgDexopt = it })
-                        Text(
-                            AppLocale.t(
-                                isTr,
-                                "Android bakımını da çalıştır. Sistem kendi listesini seçer, yukarıdaki kapsamı aşabilir.",
-                                "Also run Android maintenance. Android can choose apps outside this list."
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.ink
-                        )
-                    }
+
                 }
             },
             confirmButton = {
-                val allowed = maintenanceTargets > 0 || includeBgDexopt
+                val allowed = maintenanceTargets > 0
                 DialogActions(
                     dismiss = AppLocale.t(isTr, "Vazgeç", "Cancel"),
                     confirm = if (allowed) AppLocale.t(isTr, "Başlat", "Start")
@@ -597,7 +569,7 @@ private fun A55OptiApp(
                     onDismiss = { showMaintenanceDialog = false },
                     onConfirm = {
                         showMaintenanceDialog = false
-                        runOptimizeOnly(OptimizationMode.UPDATE_MAINTENANCE, includeBgDexopt)
+                        runOptimizeOnly(OptimizationMode.UPDATE_MAINTENANCE, false)
                     }
                 )
             }
@@ -646,7 +618,7 @@ private fun A55OptiApp(
                     onOptimizeCandidates = { runOptimizeOnly(OptimizationMode.SELECTIVE_FAST, false) },
                     onRescan = { runScanOnly() },
                     onSettings = { showPolicy = true },
-                    onOpenMaintenance = { includeBgDexopt = false; showMaintenanceDialog = true },
+                    onOpenMaintenance = { showMaintenanceDialog = true },
                     onOpenRebootDialog = { showRebootDialog = true },
                     onOpenAllApps = { activeTab = AppTab.APPS }
                 )
@@ -1902,7 +1874,9 @@ private fun MeasureScreen(
                             )
                         }
                         Text(
-                            rebootAdvice.summaryTr,
+                            "PSI % (10s / 60s) · some " + (hw.psiMemSomeAvg10 ?: "—") + " / " +
+                                (hw.psiMemSomeAvg60 ?: "—") + " · full " + (hw.psiMemFullAvg10 ?: "—") +
+                                " / " + (hw.psiMemFullAvg60 ?: "—") + "\n" + rebootAdvice.summaryTr,
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.inkSecondary
                         )

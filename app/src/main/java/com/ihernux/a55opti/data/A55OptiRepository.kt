@@ -137,7 +137,7 @@ class A55OptiRepository(private val context: Context) {
                 "Shizuku is off; ART and thermal checks skipped."
             )
             thermalStatus == null -> AppLocale.t("Termal durum okunamadı.", "Thermal status unavailable.")
-            thermalStatus >= 4 -> AppLocale.t(
+            thermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE -> AppLocale.t(
                 "Yüksek termal durum ($thermalStatus); derleme denemesi önerilmez.",
                 "High thermal status ($thermalStatus); compile not recommended."
             )
@@ -363,6 +363,15 @@ class A55OptiRepository(private val context: Context) {
         var stoppedByThermal = false
         var bgRan = false
 
+        val power = context.getSystemService(android.os.PowerManager::class.java)
+        val battery = context.getSystemService(android.os.BatteryManager::class.java)
+        val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+        val chargingOnly = settings.chargingOnly
+        val guard = object : com.ihernux.a55opti.collector.ICompileGuard.Stub() {
+            override fun safe(): Boolean = job?.isActive == true && (!chargingOnly || battery.isCharging) &&
+                OptimizationEngine.isThermalSafe(power.currentThermalStatus, collector.readBatteryTemperatureC())
+        }
+        check(!chargingOnly || battery.isCharging) { "Derlemek için şarja bağla veya Ayarlar’dan şarj şartını kapat." }
         val connected = shizukuBridge.withService { svc ->
             for ((idx, target) in targets.withIndex()) {
                 val thermal = ShizukuReadOnlyBridge.parseThermalStatus(svc.dumpThermalStatus().orEmpty())
@@ -411,7 +420,8 @@ class A55OptiRepository(private val context: Context) {
                     continue
                 }
                 val t0 = System.currentTimeMillis()
-                val compileOut = svc.compilePackageSpeedProfile(target.packageName, refresh).orEmpty()
+                val compileOut = svc.compilePackageSpeedProfile(target.packageName, refresh, guard).orEmpty()
+                check(compileOut != "ERR:SAFETY") { "Şarj veya ısı kontrolü kesildi. Derleme durduruldu." }
                 val afterRaw = svc.dumpSinglePackageDexopt(target.packageName).orEmpty()
                 val after = DexoptParser.parse(afterRaw)[target.packageName]
                 val afterStatus = after?.basePrimaryStatus
@@ -485,7 +495,7 @@ class A55OptiRepository(private val context: Context) {
                 if (OptimizationEngine.isThermalSafe(thermalBeforeBg, tempBeforeBg)) {
                     onProgress(OptimizationProgress(mode, targets.size, targets.size, null, null,
                         tempBeforeBg, thermalBeforeBg, completed.toList()))
-                    val out = svc.runBackgroundDexoptJob().orEmpty()
+                    val out = svc.runBackgroundDexoptJob(guard).orEmpty()
                     bgRan = OptimizationEngine.jobFinished(out)
                 } else {
                     stoppedByThermal = true

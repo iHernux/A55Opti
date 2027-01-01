@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CommandSafetyTest {
+    @Test(timeout = 4000)
+    fun guardCanStopLongCommandAfterStart() {
+        if (!java.io.File("/bin/sleep").canExecute()) return
+        var checks = 0
+        assertEquals("ERR:SAFETY", BoundedCommand.run(listOf("/bin/sleep", "8"), 10000) { ++checks == 1 })
+        assertEquals(2, checks)
+    }
+
     @Test(timeout = 3000)
     fun deadlineIncludesReadingOutput() {
         if (java.io.File("/bin/sh").canExecute()) {

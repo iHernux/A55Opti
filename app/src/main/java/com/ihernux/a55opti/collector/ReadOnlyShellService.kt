@@ -74,18 +74,18 @@ class ReadOnlyShellService : IReadOnlyShellService.Stub() {
         }
     }
 
-    override fun compilePackageSpeedProfile(packageName: String?, refresh: Boolean): String {
+    override fun compilePackageSpeedProfile(packageName: String?, refresh: Boolean, guard: ICompileGuard): String {
         val pkg = packageName?.trim().orEmpty()
         if (!OptimizationEngine.validatePackageName(pkg)) return "ERR:INVALID_PKG"
-        return runFixedCommand(
+        return BoundedCommand.run(
             listOf("cmd", "package", "compile", "-m", "speed-profile") +
                 (if (refresh) listOf("-f", pkg) else listOf(pkg)),
-            timeoutSeconds = 60L
+            60000L, guard::safe
         )
     }
 
-    override fun runBackgroundDexoptJob(): String =
-        runFixedCommand(listOf("cmd", "package", "bg-dexopt-job"), timeoutSeconds = 180L)
+    override fun runBackgroundDexoptJob(guard: ICompileGuard): String =
+        BoundedCommand.run(listOf("cmd", "package", "bg-dexopt-job"), 180000L, guard::safe)
 
     override fun rebootDevice(): Int {
         val out = runFixedCommand(listOf("svc", "power", "reboot"), timeoutSeconds = 5L)

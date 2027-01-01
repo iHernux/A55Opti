@@ -21,7 +21,11 @@ data class HardwareHealthSnapshot(
     val psiMemFullAvg300: Double?,
     val systemServerPssMb: Int?,
     val systemUiPssMb: Int?,
-    val systemUiSwapPssMb: Int?
+    val systemUiSwapPssMb: Int?,
+    val psiMemSomeAvg10: Double? = null,
+    val psiMemSomeAvg60: Double? = null,
+    val psiMemFullAvg10: Double? = null,
+    val psiMemFullAvg60: Double? = null
 ) {
     val ramAvailablePercent: Double?
         get() {
@@ -64,7 +68,11 @@ data class HardwareHealthSnapshot(
         psiMemFullAvg300?.let { String.format(Locale.US, "%.2f", it) }.orEmpty(),
         systemServerPssMb?.toString().orEmpty(),
         systemUiPssMb?.toString().orEmpty(),
-        systemUiSwapPssMb?.toString().orEmpty()
+        systemUiSwapPssMb?.toString().orEmpty(),
+        psiMemSomeAvg10?.toString().orEmpty(),
+        psiMemSomeAvg60?.toString().orEmpty(),
+        psiMemFullAvg10?.toString().orEmpty(),
+        psiMemFullAvg60?.toString().orEmpty()
     ).joinToString("|")
 
     companion object {
@@ -83,7 +91,11 @@ data class HardwareHealthSnapshot(
                     psiMemFullAvg300 = parts[6].toDoubleOrNull(),
                     systemServerPssMb = parts[7].toIntOrNull(),
                     systemUiPssMb = parts[8].toIntOrNull(),
-                    systemUiSwapPssMb = parts[9].toIntOrNull()
+                    systemUiSwapPssMb = parts[9].toIntOrNull(),
+                    psiMemSomeAvg10 = parts.getOrNull(10)?.toDoubleOrNull(),
+                    psiMemSomeAvg60 = parts.getOrNull(11)?.toDoubleOrNull(),
+                    psiMemFullAvg10 = parts.getOrNull(12)?.toDoubleOrNull(),
+                    psiMemFullAvg60 = parts.getOrNull(13)?.toDoubleOrNull()
                 )
             } catch (_: Throwable) {
                 null
@@ -111,6 +123,10 @@ object HardwareHealthParser {
         fallbackMemTotalKb: Long? = null,
         fallbackMemAvailKb: Long? = null
     ): HardwareHealthSnapshot {
+        fun pressure(kind: String, window: String) = rawDump.lineSequence().map { it.trim() }
+            .firstOrNull { it.startsWith("$kind ") }?.split(" ")
+            ?.firstOrNull { it.startsWith("avg$window=") }?.substringAfter("=")
+            ?.toDoubleOrNull()?.takeIf { it in 0.0..100.0 }
         var memTotalKb: Long? = fallbackMemTotalKb
         var memAvailableKb: Long? = fallbackMemAvailKb
         var swapTotalKb: Long? = null
@@ -174,7 +190,11 @@ object HardwareHealthParser {
             psiMemFullAvg300 = psiFullAvg300,
             systemServerPssMb = systemServerPssMb,
             systemUiPssMb = systemUiPssMb,
-            systemUiSwapPssMb = systemUiSwapPssMb
+            systemUiSwapPssMb = systemUiSwapPssMb,
+            psiMemSomeAvg10 = pressure("some","10"),
+            psiMemSomeAvg60 = pressure("some","60"),
+            psiMemFullAvg10 = pressure("full","10"),
+            psiMemFullAvg60 = pressure("full","60")
         )
     }
 }
@@ -188,88 +208,18 @@ object RebootAdvisor {
     ): RebootAdvice {
         val reasons = mutableListOf<String>()
 
-        val swapPct = hw?.swapUsedPercent
-        if (swapPct != null && swapPct >= 90.0) {
-            reasons += AppLocale.t(isTr, "zRAM %${swapPct.toInt()} dolu", "zRAM ${swapPct.toInt()}% full")
-        }
-
-        val ramAvailPct = hw?.ramAvailablePercent
-        if (ramAvailPct != null && ramAvailPct <= 18.0) {
-            reasons += AppLocale.t(isTr, "Boş RAM %${ramAvailPct.toInt()}", "Free RAM ${ramAvailPct.toInt()}%")
-        }
-
-        val psiFull = hw?.psiMemFullAvg300 ?: 0.0
-        val psiSome = hw?.psiMemSomeAvg300 ?: 0.0
-        if (psiFull >= 2.0 || psiSome >= 5.0) {
-            reasons += AppLocale.t(isTr, "Çekirdek bellek basıncı yüksek", "High kernel memory pressure")
-        }
-
-        val sysUiSwap = hw?.systemUiSwapPssMb ?: 0
-        val sysUiPss = hw?.systemUiPssMb ?: 0
-        val sysServerPss = hw?.systemServerPssMb ?: 0
-        when {
-            sysUiSwap >= 200 -> reasons += AppLocale.t(
-                isTr,
-                "SystemUI $sysUiSwap MB swap'ta",
-                "SystemUI $sysUiSwap MB in swap"
-            )
-            sysUiPss >= 450 -> reasons += "SystemUI $sysUiPss MB PSS"
-            sysServerPss >= 550 -> reasons += "system_server $sysServerPss MB PSS"
-        }
-
-        if (systemUiGfx != null &&
-            systemUiGfx.totalFrames >= 1000 &&
+        fun sustained(short: Double?, minute: Double?, threshold: Double) =
+            short != null && minute != null && short >= threshold && minute >= threshold
+        val pressure = sustained(hw?.psiMemSomeAvg10, hw?.psiMemSomeAvg60, 5.0) ||
+            sustained(hw?.psiMemFullAvg10, hw?.psiMemFullAvg60, 2.0)
+        val jank = systemUiGfx != null && systemUiGfx.totalFrames >= 1000 &&
             (systemUiGfx.jankyPercent >= 12.0 || (systemUiGfx.p99Ms ?: 0) >= 150)
-        ) {
-            val pct = String.format(Locale.US, "%.1f", systemUiGfx.jankyPercent)
-            reasons += AppLocale.t(isTr, "SystemUI takılma %$pct", "SystemUI jank $pct%")
-        }
-
-        if (bgDexoptRan) {
-            reasons += AppLocale.t(
-                isTr,
-                "Arka plan dexopt sistem süreçlerini güncelledi",
-                "Background dexopt updated system processes"
-            )
-        }
-
-        val verdict = when {
-            reasons.size >= 2 -> RebootVerdict.RECOMMENDED
-            reasons.size == 1 -> RebootVerdict.OPTIONAL
-            else -> RebootVerdict.NOT_NEEDED
-        }
-
-        val uptimePart = hw?.let {
-            AppLocale.t(isTr, "Açık: ${it.uptimeFormatted(true)}", "Up: ${it.uptimeFormatted(false)}")
-        }
-        val summary = if (reasons.isEmpty()) {
-            val base = buildList {
-                ramAvailPct?.let {
-                    add(AppLocale.t(isTr, "Boş RAM %${it.toInt()}", "Free RAM ${it.toInt()}%"))
-                }
-                swapPct?.let {
-                    add(AppLocale.t(isTr, "zRAM %${it.toInt()}", "zRAM ${it.toInt()}%"))
-                }
-                uptimePart?.let { add(it) }
-            }
-            if (base.isNotEmpty()) {
-                AppLocale.t(isTr, "Bellek sağlıklı · ", "Memory healthy · ") + base.joinToString(" · ")
-            } else {
-                AppLocale.t(
-                    isTr,
-                    "Donanım göstergeleri sağlıklı; yeniden başlatma gerekmiyor.",
-                    "Hardware metrics look healthy; no reboot needed."
-                )
-            }
-        } else {
-            (reasons + listOfNotNull(uptimePart)).joinToString(" · ")
-        }
-
-        return RebootAdvice(
-            verdict = verdict,
-            triggerCount = reasons.size,
-            reasons = reasons,
-            summaryTr = summary
-        )
+        if (pressure) reasons += AppLocale.t(isTr, "Bellek baskısı yüksek", "High memory pressure")
+        if (jank) reasons += AppLocale.t(isTr, "SystemUI takılıyor", "SystemUI jank")
+        val recommend = pressure && jank
+        val message = if (recommend) AppLocale.t(isTr, "Yeniden başlatmayı düşünebilirsin", "Consider restarting")
+            else AppLocale.t(isTr, "Yeniden başlatma için yeterli kanıt yok", "Insufficient evidence for restart")
+        return RebootAdvice(if (recommend) RebootVerdict.RECOMMENDED else RebootVerdict.NOT_NEEDED,
+            reasons.size, reasons, (reasons + listOfNotNull(message, hw?.uptimeFormatted(isTr))).joinToString(" · "))
     }
 }

@@ -77,9 +77,10 @@ class OptimizationEngineTest {
     }
 
     @Test
-    fun thermalGuardStopsAtStatusFourOrFortyCelsius() {
+    fun thermalGuardStopsAtStatusThreeOrFortyCelsius() {
         assertTrue(OptimizationEngine.isThermalSafe(0, 32.5))
-        assertTrue(OptimizationEngine.isThermalSafe(3, 39.9))
+        assertTrue(OptimizationEngine.isThermalSafe(2, 39.9))
+        assertFalse(OptimizationEngine.isThermalSafe(3, 39.9))
         assertFalse(OptimizationEngine.isThermalSafe(4, 32.0))
         assertFalse(OptimizationEngine.isThermalSafe(0, 40.0))
         assertFalse(OptimizationEngine.isThermalSafe(null, null))
@@ -109,7 +110,7 @@ class OptimizationEngineTest {
 
         val maintenance = OptimizationEngine.selectTargets(report, OptimizationMode.UPDATE_MAINTENANCE).map { it.packageName }
         assertEquals(
-            listOf("org.app.candidate", "org.app.lowusage", "org.app.recent"),
+            listOf("org.app.candidate"),
             maintenance
         )
     }
