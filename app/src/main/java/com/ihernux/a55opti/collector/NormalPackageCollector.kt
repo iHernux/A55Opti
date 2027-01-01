@@ -206,6 +206,7 @@ class NormalPackageCollector(private val context: Context) {
 
         // Acilis sayisi icin halka tampon sinirindaki gercek olaylari tara.
         val intervals = com.ihernux.a55opti.engine.ForegroundIntervals()
+        val visits = com.ihernux.a55opti.engine.ForegroundVisits()
         val launchesByKey = mutableMapOf<Pair<String, Long>, Int>()
         val observedEventDays = mutableSetOf<Long>()
         val event = UsageEvents.Event()
@@ -222,7 +223,10 @@ class NormalPackageCollector(private val context: Context) {
             events.getNextEvent(event)
             val epochDay = Instant.ofEpochMilli(event.timeStamp).atZone(zone).toLocalDate().toEpochDay()
             if (event.eventType == UsageEvents.Event.SCREEN_NON_INTERACTIVE ||
-                event.eventType == UsageEvents.Event.DEVICE_SHUTDOWN) intervals.interrupt()
+                event.eventType == UsageEvents.Event.DEVICE_SHUTDOWN) {
+                intervals.interrupt()
+                visits.interrupt()
+            }
             if (event.eventType == UsageEvents.Event.ACTIVITY_PAUSED) {
                 val pkg = event.packageName ?: continue
                 intervals.pause(pkg to epochDay, event.timeStamp)
@@ -233,7 +237,7 @@ class NormalPackageCollector(private val context: Context) {
                 observedEventDays += epochDay
                 intervals.resume(key, event.timeStamp)
                 lastUsed[pkg] = maxOf(lastUsed[pkg] ?: 0L, event.timeStamp)
-                launchesByKey[key] = (launchesByKey[key] ?: 0) + 1
+                if (visits.enter(pkg)) launchesByKey[key] = (launchesByKey[key] ?: 0) + 1
             }
         }
 

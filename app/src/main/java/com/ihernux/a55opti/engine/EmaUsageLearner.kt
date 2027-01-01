@@ -99,3 +99,16 @@ internal class ForegroundIntervals {
 
     fun interrupt() = starts.clear()
 }
+
+/** An activity change inside the same app is not another foreground visit. */
+internal class ForegroundVisits {
+    private var current: String? = null
+
+    fun enter(pkg: String): Boolean {
+        if (pkg == current) return false
+        current = pkg
+        return true
+    }
+
+    fun interrupt() { current = null }
+}

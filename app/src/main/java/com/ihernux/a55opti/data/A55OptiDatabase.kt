@@ -65,6 +65,7 @@ class A55OptiDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
                 epoch_day INTEGER NOT NULL,
                 foreground_ms INTEGER NOT NULL,
                 launch_count INTEGER NOT NULL,
+                foreground_visits INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (package_name, epoch_day)
             )
             """.trimIndent()
@@ -146,6 +147,10 @@ class A55OptiDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE snapshots ADD COLUMN sysui_gfx_summary TEXT")
         }
+        if (oldVersion < 4) {
+            // Preserve raw activity resumes for old snapshots. Only new event scans populate visits.
+            db.execSQL("ALTER TABLE daily_usage_ledger ADD COLUMN foreground_visits INTEGER NOT NULL DEFAULT 0")
+        }
         if (oldVersion < 3) {
             db.execSQL("ALTER TABLE snapshots ADD COLUMN hw_health_summary TEXT")
         }
@@ -153,7 +158,7 @@ class A55OptiDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
 
     companion object {
         const val DB_NAME = "a55opti_local.db"
-        const val DB_VERSION = 3
+        const val DB_VERSION = 4
         const val MAX_SNAPSHOTS = 30
     }
 }

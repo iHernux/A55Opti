@@ -562,11 +562,11 @@ class A55OptiRepository(private val context: Context) {
         try {
             val stmt = db.compileStatement(
                 """
-                INSERT INTO daily_usage_ledger(package_name, epoch_day, foreground_ms, launch_count)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO daily_usage_ledger(package_name, epoch_day, foreground_ms, launch_count, foreground_visits)
+                VALUES (?, ?, ?, 0, ?)
                 ON CONFLICT(package_name, epoch_day) DO UPDATE SET
                     foreground_ms = MAX(foreground_ms, excluded.foreground_ms),
-                    launch_count = MAX(launch_count, excluded.launch_count)
+                    foreground_visits = MAX(foreground_visits, excluded.foreground_visits)
                 """.trimIndent()
             )
             for (e in entries) {
@@ -586,7 +586,7 @@ class A55OptiRepository(private val context: Context) {
     private fun loadLedgerWindow(db: SQLiteDatabase, minEpochDay: Long): List<DailyUsageEntry> {
         val list = mutableListOf<DailyUsageEntry>()
         db.rawQuery(
-            "SELECT package_name, epoch_day, foreground_ms, launch_count FROM daily_usage_ledger WHERE epoch_day >= ?",
+            "SELECT package_name, epoch_day, foreground_ms, foreground_visits FROM daily_usage_ledger WHERE epoch_day >= ?",
             arrayOf(minEpochDay.toString())
         ).use { c ->
             while (c.moveToNext()) {

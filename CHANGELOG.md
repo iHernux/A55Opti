@@ -1,3 +1,7 @@
+# 0.10.0
+
+- Count foreground visits instead of individual activity resumes. Database v4 keeps historical snapshots and separates the new counts from legacy data. Visit history is rebuilt from the events still available to Android.
+
 # 0.9.0
 
 - Put scanning and selective compilation first. Remove the redundant maintenance mode and global job from the shell service. Keep settings and language in one place. Opening Auto Blocker settings after a run is opt-in.
